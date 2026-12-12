@@ -111,6 +111,11 @@ nav.bot a.on svg{color:var(--mg)}
 .it-row select,.it-row input{width:100%;padding:11px;border:1.5px solid var(--line);border-radius:10px;font-size:15px;background:#fff}
 .del{width:44px;height:44px;border-radius:10px;border:1.5px solid #f1c4c4;background:#fff;color:var(--bad);font-size:20px;cursor:pointer}
 a{color:var(--navy)}
+#lock{position:fixed;inset:0;z-index:100;background:var(--navy);display:grid;place-items:center;padding:24px}
+#lock .lock-box{background:#fff;border-radius:20px;padding:28px 22px;width:min(380px,100%);text-align:center}
+#lock h2{margin:12px 0 4px}#lock input{width:100%;font-size:28px;letter-spacing:8px;text-align:center;padding:12px;border:1.5px solid var(--line);border-radius:12px;margin:10px 0 12px}
+.linkbtn{background:none;border:0;color:var(--mut);text-decoration:underline;cursor:pointer;font-size:14px;padding:8px}
+body.locked{overflow:hidden}
 </style>
 </head>
 <body>

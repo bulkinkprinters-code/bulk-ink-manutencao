@@ -192,6 +192,7 @@ telas.inicio = () => {
   const aguard = S.os.filter(o => o.status === 'orcamento'), manut = S.os.filter(o => o.status === 'aprovada'), abertas = S.os.filter(o => o.status === 'aberta');
   const avisos = [];
   if (!S.cfg.assinatura) avisos.push('Falta a <b>assinatura da empresa</b>, que entra no orçamento, na OS e no recibo.');
+  if (!S.cfg.pinHash) avisos.push('Coloque uma <b>senha</b> no app para só você abrir.');
   if (!S.cfg.cnpj) avisos.push('O <b>CNPJ</b> ainda está em branco. Quando abrir a empresa, é só preencher em Ajustes.');
   const diasBk = S.backup ? Math.floor((Date.now() - new Date(S.backup)) / 864e5) : null;
   const temDados = S.os.length + S.vendas.length > 0;
@@ -559,12 +560,23 @@ telas.ajustes = sub => {
     ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
     ${padHTML('padE', c.assinatura ? 'Assine de novo para trocar' : 'Assine aqui com o dedo ou a caneta')}
     <div class="btns" style="margin-top:10px"><button class="btn sec" id="limparE">Limpar</button><button class="btn" id="salvarE">Salvar assinatura</button></div></div>
+  <form class="card" id="fpin"><h3>Senha do app</h3><p class="muted" style="margin-top:-6px">${c.pinHash ? 'O app pede a senha ao abrir e depois de 5 minutos fora dele.' : 'Coloque uma senha para só você abrir o app neste aparelho.'} Anote a senha: sem ela, só dá pra entrar apagando os dados.</p>
+    <div class="grid g2"><label class="f">${c.pinHash ? 'Nova senha' : 'Senha'} (4 a 12 números)<input name="p1" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,12}"></label><label class="f">Repita a senha<input name="p2" type="password" inputmode="numeric" autocomplete="new-password"></label></div>
+    <div class="btns" style="margin-top:12px"><button class="btn" type="submit">${c.pinHash ? 'Trocar senha' : 'Ativar senha'}</button>${c.pinHash ? '<button class="btn bad" type="button" id="tirarPin">Tirar a senha</button>' : ''}</div></form>
   <div class="card" id="backup"><h3>Cópia de segurança</h3><p class="muted" style="margin-top:-6px">Os dados ficam guardados só neste aparelho. Salve uma cópia toda semana (no Drive ou mande para você no WhatsApp). Para passar tudo para outro aparelho, é só restaurar a cópia lá.</p>
     <p class="muted">Agora: ${S.os.length} OS, ${S.vendas.length} vendas, ${S.recibos.length} recibos. Última cópia: ${S.backup ? new Date(S.backup).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca'}.</p>
     <div class="btns"><button class="btn" id="bk">Salvar cópia de segurança</button><label class="btn sec">Restaurar uma cópia<input type="file" id="rs" accept=".json,application/json" hidden></label></div></div>
   <p class="muted" style="text-align:center">App de Manutenção · versão 1</p>`;
   const f = $('#fc');
   f.onsubmit = async e => { e.preventDefault(); const fd = new FormData(f); for (const [k, v] of fd) S.cfg[k] = k === 'validade' ? (parseInt(v) || 7) : String(v).trim(); await salvar(); toast('Dados da empresa salvos.'); };
+  const fp = $('#fpin');
+  fp.onsubmit = async e => {
+    e.preventDefault(); const a = fp.p1.value.trim(), b = fp.p2.value.trim();
+    if (!/^[0-9]{4,12}$/.test(a)) return toast('A senha precisa ter de 4 a 12 números.');
+    if (a !== b) return toast('As duas senhas estão diferentes.');
+    S.cfg.pinHash = await hashPin(a); await salvar(); toast('Senha ativada.'); render();
+  };
+  if ($('#tirarPin')) $('#tirarPin').onclick = async () => { if (!confirm('Tirar a senha do app?')) return; S.cfg.pinHash = ''; await salvar(); toast('Senha removida.'); render(); };
   const pad = assinaturaPad($('#padE'));
   $('#limparE').onclick = () => pad.limpar();
   $('#salvarE').onclick = async () => { if (pad.vazio()) return toast('Assine no quadro primeiro.'); S.cfg.assinatura = pad.png(); await salvar(); toast('Assinatura da empresa salva.'); render(); };
@@ -594,6 +606,34 @@ const ICO = {
   doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></svg>'
 };
 
+
+// ===== Senha do app (PIN) =====
+const hashPin = async pin => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bie-gestao:' + pin)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+let travado = false, saiuEm = 0;
+function travar() {
+  if (!S.cfg.pinHash || travado) return;
+  travado = true;
+  const el = document.createElement('div'); el.id = 'lock';
+  el.innerHTML = `<div class="lock-box"><img src="icone.svg" alt="" width="64" height="64"><h2>App de Manutenção</h2><p class="muted">Digite a sua senha</p>
+    <form id="lockf"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="Senha" maxlength="12" required><button class="btn big" type="submit">Entrar</button></form>
+    <p id="lockmsg" class="muted" style="color:#d64545;min-height:1.4em"></p><button type="button" class="linkbtn" id="esqueci">Esqueci a senha</button></div>`;
+  document.body.appendChild(el); document.body.classList.add('locked');
+  const pin = $('#pin'); setTimeout(() => pin.focus(), 50);
+  $('#lockf').onsubmit = async e => {
+    e.preventDefault();
+    if (await hashPin(pin.value) === S.cfg.pinHash) { el.remove(); document.body.classList.remove('locked'); travado = false; }
+    else { $('#lockmsg').textContent = 'Senha errada. Tente de novo.'; pin.value = ''; pin.focus(); }
+  };
+  $('#esqueci').onclick = async () => {
+    const t = window.prompt('Sem a senha, o único jeito é APAGAR TODOS OS DADOS deste aparelho (depois você restaura a cópia de segurança). Para apagar, escreva APAGAR:');
+    if (t && t.trim().toUpperCase() === 'APAGAR') { S = PADRAO(); await salvar(); location.reload(); }
+  };
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saiuEm = Date.now();
+  else if (saiuEm && Date.now() - saiuEm > 5 * 60000) travar();
+});
+
 // ===== Navegação =====
 function render() {
   const [v, a, b] = (location.hash.slice(1) || 'inicio').split('/').map(decodeURIComponent);
@@ -614,6 +654,7 @@ window.addEventListener('hashchange', render);
 
 (async () => {
   await Promise.all([carregar(), carregarLogo()]);
+  travar();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(r => r.update()).catch(() => {});

@@ -15,7 +15,7 @@ const ABAS = {
   OS: ['id', 'num', 'data', 'status', 'origem', 'modo', 'cliente', 'telefone', 'cpf_cnpj', 'endereco', 'impressora', 'marca', 'modelo', 'serie', 'defeito', 'servicos', 'deslocamento', 'pecas', 'total', 'orcamento_enviado', 'aprovado_em', 'concluido_em', 'recibo_num', 'garantia_ate', 'atualizado', 'json'],
   Vendas: ['id', 'num', 'data', 'origem', 'cliente', 'telefone', 'itens', 'total', 'pagamento', 'recibo_num', 'garantia_ate', 'atualizado', 'json'],
   Recibos: ['id', 'num', 'data', 'tipo', 'referente', 'cliente', 'telefone', 'total', 'pagamento', 'garantia_ate', 'assinado', 'atualizado', 'json'],
-  Estoque_Mov: ['id', 'data', 'tipo', 'categoria', 'descricao', 'qtd', 'valor_unit', 'origem', 'obs', 'atualizado', 'marca', 'modelo', 'cor'],
+  Estoque_Mov: ['id', 'data', 'tipo', 'categoria', 'descricao', 'qtd', 'valor_unit', 'origem', 'obs', 'atualizado', 'marca', 'modelo', 'cor', 'subcat'],
   Pedidos_Site: ['id', 'recebido', 'nome', 'telefone', 'bairro', 'marca', 'modelo', 'problema', 'detalhes', 'periodo', 'atendimento', 'status'],
   Metas: ['mes', 'indicador', 'meta'],
   Avaliacoes: ['id', 'recebido', 'recibo_id', 'referente', 'cliente', 'nota', 'comentario', 'origem'],

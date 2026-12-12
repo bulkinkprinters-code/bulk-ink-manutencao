@@ -664,7 +664,7 @@ const nomeMes = m => { const [y, mm] = m.split('-').map(Number); return `${MESN[
 const mesAnt = (m, n) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 - n, 1)); return d.toISOString().slice(0, 7); };
 const CATCOR = { 'Impressora nova': '#0077c8', 'Tinta': '#EC008C', 'Peça': '#e07b00', 'Impressora seminova': '#7a4fd6', servico: '#0077c8', venda: '#EC008C' };
 const EST_MIN = { 'Impressora nova': 1, 'Impressora seminova': 1, 'Tinta': 3, 'Peça': 2 };
-const descNovo = f => { const cat = f.cat.value, marca = f.marca.value.trim(), modelo = f.modelo.value.trim(), cor = cat === 'Tinta' ? f.cor.value : '', compl = f.compl.value.trim(); return { categoria: cat, marca, modelo, cor, descricao: [marca, modelo, cor, compl].filter(Boolean).join(' ') }; };
+const descNovo = f => { const cat = f.cat.value, marca = f.marca.value.trim(), modelo = f.modelo.value.trim(), cor = cat === 'Tinta' ? f.cor.value : '', subcat = cat === 'Peça' ? f.subcat.value.trim() : '', compl = f.compl.value.trim(); return { categoria: cat, marca, modelo, cor, subcat, descricao: [subcat, marca, modelo, cor, compl].filter(Boolean).join(' ') }; };
 function cardSatisf(mes) {
   const av = (S.avaliacoes || []).filter(a => String(a.recebido || '').slice(0, 7) === mes && a.nota >= 1);
   const pedidos = S.recibos.filter(r => (r.avalPedida || '').startsWith(mes)).length;
@@ -716,7 +716,7 @@ telas.negocio = () => {
     const marcasC = [...new Set(estC.map(x => x.marca || 'Sem marca'))].sort((a, b) => (a === 'Sem marca') - (b === 'Sem marca') || a.localeCompare(b));
     const filtroM = marcasC.includes(telas.negocio.marca) ? telas.negocio.marca : 'todas';
     const estF = estC.filter(x => filtroM === 'todas' || (x.marca || 'Sem marca') === filtroM);
-    const nomeCurto = x => x.marca && x.descricao.toLowerCase().startsWith(x.marca.toLowerCase() + ' ') ? x.descricao.slice(x.marca.length + 1) : x.descricao;
+    const nomeCurto = x => { const tira = x.categoria === 'Peça' ? x.subcat : x.marca; return tira && x.descricao.toLowerCase().startsWith(tira.toLowerCase() + ' ') ? x.descricao.slice(tira.length + 1) : x.descricao; };
     const bolinha = c => CORHEX[c] ? `<i class="cdot" style="background:${CORHEX[c]}" aria-hidden="true"></i>` : '';
     const alertas = est.filter(x => statusEst(x)[0] !== 'ok');
     const blocoEst = ESTOQUE_CATS.filter(c => filtroC === 'todas' || c === filtroC).map(c => {
@@ -724,14 +724,15 @@ telas.negocio = () => {
       const mx = Math.max(1, ...it.map(x => Math.max(x.saldo, minDe(x) + 1)));
       const linha = x => { const [k, rot, ic] = statusEst(x); return `<button type="button" class="eitem" data-emin="${esc(chaveEst(x))}" data-tip="${esc(x.descricao)}: saldo ${x.saldo} · entrou ${x.entradas}, saiu ${x.saidas} · mínimo ${minDe(x)}">
         <span class="en">${bolinha(x.cor)}${esc(nomeCurto(x))}</span><span class="eb"><i style="width:${Math.max(0, Math.round(x.saldo / mx * 100))}%;background:${CATCOR[c]}"></i><em style="left:${Math.round(minDe(x) / mx * 100)}%"></em></span><b>${x.saldo}</b><span class="st st-${k}">${ic} ${rot}</span></button>`; };
-      const grupos = [...new Set(it.map(x => x.marca || 'Sem marca'))].sort((a, b) => (a === 'Sem marca') - (b === 'Sem marca') || a.localeCompare(b));
+      const grupoDe = x => c === 'Peça' ? (x.subcat || 'Outras peças') : (x.marca || 'Sem marca');
+      const grupos = [...new Set(it.map(grupoDe))].sort((a, b) => /^(Sem marca|Outras peças)$/.test(a) - /^(Sem marca|Outras peças)$/.test(b) || a.localeCompare(b));
       let porCor = '';
-      if (c === 'Tinta') { const pc = {}; it.forEach(x => { const k = x.cor || 'Sem cor'; pc[k] = (pc[k] || 0) + Math.max(0, x.saldo); }); porCor = `<div class="porcor">${Object.entries(pc).sort((a, b) => CORES_TINTA.indexOf(a[0]) - CORES_TINTA.indexOf(b[0])).map(([k, v]) => `<span>${bolinha(k)}${esc(k)} <b>${v}</b></span>`).join('')}</div>`; }
-      return `<div class="estcat"><h4><i style="background:${CATCOR[c]}"></i>${esc(c)}</h4>${porCor}${grupos.map(g => { const gi = it.filter(x => (x.marca || 'Sem marca') === g).sort((a, b) => a.saldo - b.saldo); return `<div class="emarca">${esc(g)} <small>${gi.reduce((a, x) => a + Math.max(0, x.saldo), 0)} un.</small></div>${gi.map(linha).join('')}`; }).join('')}</div>`;
+      if (c === 'Tinta') { const pc = {}; it.forEach(x => { const k = x.cor || 'Sem cor'; pc[k] = (pc[k] || 0) + Math.max(0, x.saldo); }); porCor = `<div class="porcor">${Object.entries(pc).sort((a, b) => CORES_TINTA.indexOf(a[0]) - CORES_TINTA.indexOf(b[0])).map(([k, v]) => `<span>${bolinha(k)}${esc(k)}${COR_TEC[k] ? ` <small>(${COR_TEC[k]})</small>` : ''} <b>${v}</b></span>`).join('')}</div>`; }
+      return `<div class="estcat"><h4><i style="background:${CATCOR[c]}"></i>${esc(c)}</h4>${porCor}${grupos.map(g => { const gi = it.filter(x => grupoDe(x) === g).sort((a, b) => a.saldo - b.saldo); return `<div class="emarca">${esc(g)} <small>${gi.reduce((a, x) => a + Math.max(0, x.saldo), 0)} un.</small></div>${gi.map(linha).join('')}`; }).join('')}</div>`;
     }).join('');
     main().innerHTML = `<h2>Visão do negócio</h2>
       <div class="chips" style="align-items:center"><button data-m="-1" aria-label="Mês anterior">‹</button><button aria-pressed="true">${esc(nomeMes(mes))}</button><button data-m="1" aria-label="Próximo mês" ${mes >= hoje().slice(0, 7) ? 'disabled' : ''}>›</button>
-        ${syncOn() ? `<button data-a="sync">Atualizar</button>` : ''}</div>
+        ${syncOn() ? `<button data-a="sync">Atualizar</button>` : ''}${/^https:\/\//.test(S.cfg.painelUrl || '') ? `<a class="chipa" href="${esc(S.cfg.painelUrl)}" target="_blank" rel="noopener">${/powerbi|fabric\.microsoft/i.test(S.cfg.painelUrl) ? 'Abrir no Power BI' : 'Abrir painel completo'} ↗</a>` : ''}</div>
       ${!syncOn() ? '<div class="warn">Mostrando só os dados deste aparelho. Ligue a planilha em <a href="#ajustes">Ajustes > Sistema geral</a> para juntar celular, tablet e pedidos do site.</div>' : (S.cfg.sync.ultimo ? `<p class="muted" style="margin-top:-4px">Atualizado com a planilha em ${new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</p>` : '')}
       ${alertas.length ? `<div class="warn"><b>Estoque:</b> ${alertas.slice(0, 4).map(x => `${esc(x.descricao)} (${x.saldo <= 0 ? 'sem estoque' : 'restam ' + x.saldo})`).join(', ')}${alertas.length > 4 ? ` e mais ${alertas.length - 4}` : ''}.</div>` : ''}
       <div class="hero card"><span>Faturamento de ${esc(nomeMes(mes))}</span><b>${brl(fat)}</b>${delta(fat, fatAnt)}
@@ -796,7 +797,8 @@ telas.negocio = () => {
         <label class="f">Categoria<select name="cat">${ESTOQUE_CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
         <label class="f">Marca<input name="marca" list="dl-marca" placeholder="Ex.: Epson" autocomplete="off"></label>
         <label class="f">Modelo ou código<input name="modelo" list="dl-modelo" placeholder="Ex.: L3250 ou 544" autocomplete="off"></label>
-        <label class="f" id="corBox" style="display:none">Cor<select name="cor"><option value="">Escolha</option>${CORES_TINTA.map(c => `<option>${c}</option>`).join('')}</select></label>
+        <label class="f" id="corBox" style="display:none">Cor<select name="cor"><option value="">Escolha</option>${CORES_TINTA.map(c => `<option value="${c}">${c}${COR_TEC[c] ? ` (${COR_TEC[c]})` : ''}</option>`).join('')}</select></label>
+        <label class="f" id="subBox" style="display:none">Tipo de peça<input name="subcat" list="dl-subcat" placeholder="Ex.: Placa lógica, Cabo USB" autocomplete="off"></label>
         <label class="f">Detalhe (opcional)<input name="compl" placeholder="Ex.: revisada, 70 ml, almofada"></label></div>
         <p class="muted" id="prevIt" style="margin:8px 0 0"></p>
         <div class="grid g2" style="margin-top:12px">
@@ -807,15 +809,16 @@ telas.negocio = () => {
         <label class="f" style="margin-top:12px">Observação (fornecedor, nota...)<input name="obs"></label>
         <p class="muted">No ajuste, use número negativo para tirar do estoque (ex.: -1).</p>
         <datalist id="dl-marca">${uniq([...MARCAS, ...est.map(x => x.marca)]).map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+        <datalist id="dl-subcat">${uniq([...TIPOS_PECA, ...est.map(x => x.subcat)]).map(m => `<option value="${esc(m)}">`).join('')}</datalist>
         <datalist id="dl-modelo">${uniq(est.map(x => x.modelo)).map(m => `<option value="${esc(m)}">`).join('')}</datalist>`,
         f => {
           const q = parseInt(f.qtd.value) || 0; if (!q) { toast('Coloque a quantidade.'); return false; }
           let it;
-          if (f.exist.value) { const x = est.find(i => chaveItem(i.categoria, i.descricao) === f.exist.value); it = { categoria: x.categoria, descricao: x.descricao, marca: x.marca, modelo: x.modelo, cor: x.cor }; }
-          else { it = descNovo(f); if (!it.descricao) { toast('Coloque a marca e o modelo.'); return false; } }
+          if (f.exist.value) { const x = est.find(i => chaveItem(i.categoria, i.descricao) === f.exist.value); it = { categoria: x.categoria, descricao: x.descricao, marca: x.marca, modelo: x.modelo, cor: x.cor, subcat: x.subcat }; }
+          else { it = descNovo(f); if (!it.descricao) { toast('Coloque a marca e o modelo.'); return false; } if (it.categoria === 'Tinta' && !it.cor) { toast('Escolha a cor da tinta.'); return false; } }
           (S.mov = S.mov || []).push({ id: uid(), data: f.data.value || hoje(), tipo: f.tipo.value, ...it, qtd: f.tipo.value === 'entrada' ? Math.abs(q) : q, valor_unit: money(f.val.value), origem: f.tipo.value === 'entrada' ? 'Entrada manual' : 'Ajuste', obs: f.obs.value.trim() }); toast('Estoque atualizado.');
         });
-      const f = $('#fm'), atual = () => { const tinta = f.cat.value === 'Tinta'; $('#corBox').style.display = tinta ? '' : 'none'; $('#novoIt').style.display = f.exist.value ? 'none' : ''; const d = descNovo(f).descricao; $('#prevIt').textContent = f.exist.value ? '' : d ? 'Vai aparecer no estoque como: ' + d : ''; };
+      const f = $('#fm'), atual = () => { const tinta = f.cat.value === 'Tinta'; $('#corBox').style.display = tinta ? '' : 'none'; $('#subBox').style.display = f.cat.value === 'Peça' ? '' : 'none'; $('#novoIt').style.display = f.exist.value ? 'none' : ''; const d = descNovo(f).descricao; $('#prevIt').textContent = f.exist.value ? '' : d ? 'Vai aparecer no estoque como: ' + d : ''; };
       f.addEventListener('input', atual); f.addEventListener('change', atual); atual();
       return;
     }
@@ -836,7 +839,7 @@ telas.ajustes = sub => {
   main().innerHTML = `<h2>Ajustes</h2>
   ${cartaoInstalar() || '<p class="muted">✓ O app já está instalado na tela inicial deste aparelho.</p>'}
   <form id="fc" class="card"><h3>Dados da empresa</h3><p class="muted" style="margin-top:-6px">Saem no topo e nas assinaturas de todos os PDFs. Campo vazio não aparece.</p>
-    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('googleAval', 'Link para avaliar no Google (opcional)', 'inputmode="url" placeholder="https://g.page/r/.../review"')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
+    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('googleAval', 'Link para avaliar no Google (opcional)', 'inputmode="url" placeholder="https://g.page/r/.../review"')}${campo('painelUrl', 'Link do painel externo: Looker Studio ou Power BI (opcional)', 'inputmode="url" placeholder="https://lookerstudio.google.com/..."')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
     <button class="btn" style="margin-top:14px" type="submit">Salvar dados</button></form>
   <div class="card"><h3>Assinatura da empresa</h3><p class="muted" style="margin-top:-6px">Faça uma vez. Ela entra sozinha no orçamento, na OS, no checklist e no recibo.</p>
     ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
@@ -979,17 +982,20 @@ const linhaVenda = v => { const r = reciboDe(v); return { id: v.id, num: v.num, 
 const linhaRecibo = r => { const j = { ...r }; if (j.assinatura && j.assinatura.length > 40000) j.assinatura = null; return { id: r.id, num: r.num, data: r.data, tipo: r.tipo, referente: r.ref, cliente: r.cliente?.nome, telefone: r.cliente?.tel, total: r.total, pagamento: r.pagamento, garantia_ate: garAte(r), assinado: r.assinatura ? 'sim' : 'não', atualizado: r.atualizado, json: j }; };
 // Saídas de estoque geradas pelas vendas
 const MARCAS = ['Epson', 'Canon', 'HP', 'Brother'];
-const CORES_TINTA = ['Preta', 'Ciano', 'Magenta', 'Amarela', 'Kit 4 cores', 'Outra'];
-const CORHEX = { Preta: '#1f1f1f', Ciano: '#00a3e0', Magenta: '#EC008C', Amarela: '#f2c200', 'Kit 4 cores': 'conic-gradient(#00a3e0 0 25%,#EC008C 0 50%,#f2c200 0 75%,#1f1f1f 0)' };
+const CORES_TINTA = ['Preto', 'Azul', 'Vermelho', 'Amarelo', 'Kit 4 cores', 'Outra'];
+const COR_TEC = { Azul: 'ciano', Vermelho: 'magenta' };
+const KIT4 = 'conic-gradient(#00a3e0 0 25%,#EC008C 0 50%,#f2c200 0 75%,#1f1f1f 0)';
+const CORHEX = { Preto: '#1f1f1f', Azul: '#00a3e0', Vermelho: '#EC008C', Amarelo: '#f2c200', Preta: '#1f1f1f', Ciano: '#00a3e0', Magenta: '#EC008C', Amarela: '#f2c200', 'Kit 4 cores': KIT4 };
+const TIPOS_PECA = ['Placa lógica', 'Placa fonte', 'Cabo USB', 'Cabo flat', 'Cabeça de impressão', 'Almofada', 'Correia', 'Motor', 'Sensor', 'Engrenagem', 'Mangueira', 'Rolo de papel', 'Bomba / limpeza', 'Scanner', 'Outra'];
 const chaveItem = (cat, desc) => cat + '|' + String(desc || '').trim().toLowerCase();
-const fichaItem = () => { const f = {}; (S.mov || []).forEach(m => { const k = chaveItem(m.categoria, m.descricao); const a = f[k] || (f[k] = {}); ['marca', 'modelo', 'cor'].forEach(c => { if (m[c] && !a[c]) a[c] = m[c]; }); }); return f; };
-const movsDeVendas = () => { const fi = fichaItem(); return S.vendas.flatMap(v => v.itens.map((i, k) => { if (!ESTOQUE_CATS.includes(i.cat)) return null; const d = i.desc || i.cat, x = fi[chaveItem(i.cat, d)] || {}; return { id: `venda:${v.id}:${k}`, data: v.data, tipo: 'saida', categoria: i.cat, descricao: d, qtd: i.qtd, valor_unit: i.valor, origem: `Venda ${num(v.num)}`, obs: v.cliente?.nome || '', marca: x.marca || '', modelo: x.modelo || '', cor: x.cor || '' }; }).filter(Boolean)); };
+const fichaItem = () => { const f = {}; (S.mov || []).forEach(m => { const k = chaveItem(m.categoria, m.descricao); const a = f[k] || (f[k] = {}); ['marca', 'modelo', 'cor', 'subcat'].forEach(c => { if (m[c] && !a[c]) a[c] = m[c]; }); }); return f; };
+const movsDeVendas = () => { const fi = fichaItem(); return S.vendas.flatMap(v => v.itens.map((i, k) => { if (!ESTOQUE_CATS.includes(i.cat)) return null; const d = i.desc || i.cat, x = fi[chaveItem(i.cat, d)] || {}; return { id: `venda:${v.id}:${k}`, data: v.data, tipo: 'saida', categoria: i.cat, descricao: d, qtd: i.qtd, valor_unit: i.valor, origem: `Venda ${num(v.num)}`, obs: v.cliente?.nome || '', marca: x.marca || '', modelo: x.modelo || '', cor: x.cor || '', subcat: x.subcat || '' }; }).filter(Boolean)); };
 function saldoEstoque() {
   const m = new Map();
   [...(S.mov || []), ...movsDeVendas()].forEach(x => {
     const k = x.categoria + '|' + String(x.descricao || '').trim().toLowerCase();
-    const a = m.get(k) || { categoria: x.categoria, descricao: String(x.descricao || '').trim(), marca: '', modelo: '', cor: '', saldo: 0, entradas: 0, saidas: 0, ult: '' };
-    ['marca', 'modelo', 'cor'].forEach(c => { if (x[c] && !a[c]) a[c] = x[c]; });
+    const a = m.get(k) || { categoria: x.categoria, descricao: String(x.descricao || '').trim(), marca: '', modelo: '', cor: '', subcat: '', saldo: 0, entradas: 0, saidas: 0, ult: '' };
+    ['marca', 'modelo', 'cor', 'subcat'].forEach(c => { if (x[c] && !a[c]) a[c] = x[c]; });
     const q = Number(x.qtd) || 0;
     if (x.tipo === 'entrada') { a.saldo += q; a.entradas += q; } else if (x.tipo === 'saida') { a.saldo -= q; a.saidas += q; } else if (x.tipo === 'ajuste') a.saldo += q;
     if ((x.data || '') > a.ult) a.ult = x.data; m.set(k, a);

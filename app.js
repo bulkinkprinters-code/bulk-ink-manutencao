@@ -576,12 +576,12 @@ const TIPOS_EST = ['Empresa', 'Escritório', 'Escola', 'Clínica / consultório'
 const totalLoc = l => Number(l.valorFixo) || (l.impressoras || []).reduce((s, i) => s + (Number(i.valor) || 0), 0);
 // Modelos de contrato (valores do plano de operação; tudo pode ser mudado no cadastro)
 const PLANOS = [
-  { id: 'basica', nome: 'Locação Básica', mod: 'locacao', porImp: 119, prazo: 6, tinta: 'locatario', benef: 'Impressora EcoTank multifuncional (imprime, copia e digitaliza). Manutenção e troca da impressora inclusas. Tinta por conta do cliente, com preço especial.' },
-  { id: 'tinta', nome: 'Locação com Tinta', mod: 'locacao', porImp: 189, prazo: 6, tinta: 'inclusa', benef: 'Tudo da Locação Básica, mais 1 kit de tinta (4 cores) por mês por impressora.' },
-  { id: 'folha', nome: 'Locação por folha', mod: 'locacao', porImp: 99, prazo: 12, tinta: 'inclusa', franquia: 1000, excedente: 0.12, benef: 'Impressora, manutenção e tinta inclusas. A mensalidade cobre a franquia de páginas; o que passar é cobrado por folha, pela leitura do contador.' },
-  { id: 'casa', nome: 'Plano Casa', mod: 'manutencao', fixo: 29, prazo: 12, max: 1, benef: '1 limpeza preventiva a cada 4 meses, 10% de desconto em tintas e prioridade no atendimento.' },
-  { id: 'empresa', nome: 'Plano Empresa', mod: 'manutencao', porImp: 89, prazo: 12, benef: 'Visita preventiva mensal, mão de obra inclusa e atendimento em até 24 horas úteis. Peças cobradas à parte.' },
-  { id: 'escola', nome: 'Plano Escola', mod: 'manutencao', fixo: 249, prazo: 12, max: 3, benef: 'Até 3 impressoras. Visita preventiva mensal, mão de obra inclusa, atendimento em até 24 horas úteis e reforço antes das provas. Peças cobradas à parte.' }
+  { id: 'basica', nome: 'Locação Básica', mod: 'locacao', porImp: 99, prazo: 6, tinta: 'locatario', benef: 'Impressora EcoTank multifuncional (imprime, copia e digitaliza). Manutenção e troca da impressora inclusas. Tinta por conta do cliente, com preço especial.' },
+  { id: 'tinta', nome: 'Locação com Tinta', mod: 'locacao', porImp: 139, prazo: 6, tinta: 'inclusa', franquia: 1000, excedente: 0.10, benef: 'Impressora, manutenção e tinta inclusas, com franquia de 1.000 folhas por mês por impressora. O que passar é cobrado por folha, pela leitura do contador.' },
+  { id: 'folha', nome: 'Locação por folha', mod: 'locacao', porImp: 219, prazo: 12, tinta: 'inclusa', franquia: 3000, excedente: 0.08, benef: 'Para escritórios que imprimem muito: impressora, manutenção e tinta inclusas, com franquia de 3.000 folhas por mês por impressora. O que passar é cobrado por folha, pela leitura do contador.' },
+  { id: 'casa', nome: 'Plano Casa', mod: 'manutencao', fixo: 34.9, prazo: 12, max: 1, benef: '1 limpeza preventiva a cada 4 meses, coleta e entrega grátis, 10% de desconto em tintas e prioridade no atendimento.' },
+  { id: 'empresa', nome: 'Plano Empresa', mod: 'manutencao', porImp: 99, adicional: 49, prazo: 12, benef: 'Visita preventiva mensal, mão de obra inclusa e atendimento em até 24 horas úteis. R$ 99 a primeira impressora e R$ 49 cada impressora a mais no mesmo endereço. Peças cobradas à parte.' },
+  { id: 'escola', nome: 'Plano Escola', mod: 'manutencao', fixo: 249, prazo: 12, max: 3, extra: 59, benef: 'Até 3 impressoras (R$ 59 cada impressora a mais). Visita preventiva mensal, mão de obra inclusa, atendimento em até 24 horas úteis e reforço antes das provas. Peças cobradas à parte.' }
 ];
 const ehLoc = l => (l.modalidade || 'locacao') === 'locacao';
 const locAtivas = () => (S.locacoes || []).filter(l => l.status !== 'encerrada');
@@ -616,7 +616,7 @@ telas.locacao_form = id => {
   main().innerHTML = `<h2>${nova ? 'Novo contrato' : 'Editar contrato ' + num(l.num)}</h2>
   <form id="fl" autocomplete="off">
     <div class="card"><h3>Modelo de contrato</h3><p class="muted" style="margin-top:-6px">Escolha um modelo para preencher os valores. Depois pode mudar o que quiser.</p>
-      <div class="planos">${PLANOS.map(p => `<button type="button" data-plano="${p.id}" aria-pressed="${l.plano === p.nome}"><b>${esc(p.nome)}</b><span>${p.fixo ? brl(p.fixo) + '/mês' + (p.max > 1 ? ` (até ${p.max})` : '') : brl(p.porImp) + '/mês por impressora'}</span><small>${p.mod === 'locacao' ? 'Locação' : 'Manutenção da impressora do cliente'}${p.franquia ? ` · ${p.franquia} folhas + ${brl(p.excedente)}/folha` : ''}</small></button>`).join('')}</div>
+      <div class="planos">${PLANOS.map(p => `<button type="button" data-plano="${p.id}" aria-pressed="${l.plano === p.nome}"><b>${esc(p.nome)}</b><span>${p.fixo ? brl(p.fixo) + '/mês' + (p.max > 1 ? ` (até ${p.max})` : '') : brl(p.porImp) + '/mês' + (p.adicional ? ` + ${brl(p.adicional)} cada a mais` : ' por impressora')}</span><small>${p.mod === 'locacao' ? 'Locação' : 'Manutenção da impressora do cliente'}${p.franquia ? ` · ${p.franquia.toLocaleString('pt-BR')} folhas + ${brl(p.excedente)}/folha` : ''}</small></button>`).join('')}</div>
       <input type="hidden" name="plano" value="${esc(l.plano || '')}">
       <div class="grid g2" style="margin-top:12px"><label class="f">Tipo de contrato<select name="modalidade"><option value="locacao">Locação (a impressora é minha)</option><option value="manutencao" ${l.modalidade === 'manutencao' ? 'selected' : ''}>Plano de manutenção (a impressora é do cliente)</option></select></label>
       <label class="f">Valor fixo do plano (deixe vazio para somar por impressora)<input name="valorFixo" class="money" inputmode="decimal" value="${esc(mIn(l.valorFixo))}"></label></div>
@@ -645,17 +645,24 @@ telas.locacao_form = id => {
     <div class="sticky-save"><button class="btn big" type="submit">${nova ? 'Salvar contrato' : 'Salvar alterações'}</button></div>
   </form>`;
   const f = $('#fl'), box = $('#imps'); moneyBlur(f); telMask(f.tel);
-  $('#addImp').onclick = () => { box.insertAdjacentHTML('beforeend', imp({ id: uid(), instalacao: f.inicio.value || hoje() })); moneyBlur(box.lastElementChild); };
+  $('#addImp').onclick = () => {
+    box.insertAdjacentHTML('beforeend', imp({ id: uid(), instalacao: f.inicio.value || hoje() })); moneyBlur(box.lastElementChild);
+    const p = PLANOS.find(x => x.nome === f.plano.value), n = $$('.imp', box).length;
+    if (p) { if (p.porImp) box.lastElementChild.querySelector('[name=p_val]').value = mIn(p.adicional || p.porImp); if (p.franquia) f.franquia.value = p.franquia * n; if (p.fixo && p.extra && n > p.max) f.valorFixo.value = mIn(p.fixo + (n - p.max) * p.extra); if (p.max && !p.extra && n > p.max) toast(`${p.nome}: até ${p.max} impressora(s).`); }
+    calc();
+  };
   box.onclick = e => { if (e.target.dataset.delimp !== undefined && box.children.length > 1) { e.target.closest('.imp').remove(); calc(); } };
   const lerImps = () => $$('.imp', box).map(c => { const v = n => c.querySelector(`[name=${n}]`).value.trim(); const ant = (l.impressoras || []).find(x => x.id === c.dataset.id) || {}; return { ...ant, id: c.dataset.id, tipo: v('p_tipo'), marca: v('p_marca'), modelo: v('p_modelo'), serie: v('p_serie').toUpperCase(), patrimonio: v('p_pat'), instalacao: v('p_inst'), valor: money(v('p_val')), contador: v('p_cont') === '' ? null : parseInt(v('p_cont')) }; }).filter(i => i.modelo || i.serie || i.marca || i.valor);
   const calc = () => { const im = lerImps(), m = money(f.valorFixo.value) || im.reduce((s, i) => s + (Number(i.valor) || 0), 0), pr = parseInt(f.prazoMeses.value) || 0; $('#tot').textContent = brl(m) + ' por mês'; $('#totc').textContent = `${im.length} impressora(s) · ${pr} meses · total do contrato ${brl(m * pr)}${f.franquia.value ? ' + folhas excedentes' : ''}`; };
   f.querySelector('.planos').onclick = e => {
     const b = e.target.closest('[data-plano]'); if (!b) return; const p = PLANOS.find(x => x.id === b.dataset.plano);
     $$('[data-plano]', f).forEach(x => x.setAttribute('aria-pressed', x === b)); f.plano.value = p.nome;
-    f.modalidade.value = p.mod; f.prazoMeses.value = p.prazo; f.valorFixo.value = p.fixo ? mIn(p.fixo) : ''; f.beneficios.value = p.benef;
-    if (p.tinta) f.tinta.value = p.tinta; f.franquia.value = p.franquia || ''; f.excedente.value = p.excedente ? mIn(p.excedente) : '';
-    $$('.imp', box).forEach(c => { c.querySelector('[name=p_val]').value = p.porImp ? mIn(p.porImp) : ''; });
-    if (p.max && $$('.imp', box).length > p.max) toast(`${p.nome}: até ${p.max} impressora(s).`);
+    const n = $$('.imp', box).length;
+    f.modalidade.value = p.mod; f.prazoMeses.value = p.prazo; f.beneficios.value = p.benef;
+    f.valorFixo.value = p.fixo ? mIn(p.fixo + (p.extra && n > p.max ? (n - p.max) * p.extra : 0)) : '';
+    if (p.tinta) f.tinta.value = p.tinta; f.franquia.value = p.franquia ? p.franquia * n : ''; f.excedente.value = p.excedente ? mIn(p.excedente) : '';
+    $$('.imp', box).forEach((c, k) => { c.querySelector('[name=p_val]').value = p.porImp ? mIn(k && p.adicional ? p.adicional : p.porImp) : ''; });
+    if (p.max && !p.extra && n > p.max) toast(`${p.nome}: até ${p.max} impressora(s).`);
     calc(); toast(`Modelo ${p.nome} aplicado.`);
   };
   f.addEventListener('input', calc); calc();

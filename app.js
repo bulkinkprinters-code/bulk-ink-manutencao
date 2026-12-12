@@ -64,10 +64,26 @@ function verFoto(src) {
   el.onclick = () => el.remove(); document.body.appendChild(el);
 }
 
-const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', garantia: '90 dias', garantiaVenda: '90 dias', validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
+// ===== Garantia (Código de Defesa do Consumidor) =====
+// Art. 26: 90 dias para serviços e produtos duráveis (impressora, peça), 30 dias para não duráveis (tinta).
+// Art. 50: a garantia do fabricante soma-se à legal. Produto seminovo também tem os 90 dias legais.
+const GAR_PADRAO = { servico: 90, nova: 90, seminova: 90, peca: 90, tinta: 30, outro: 90, fabricante: '12 meses do fabricante (conforme o certificado da marca)' };
+const GAR_MIN = { servico: 90, nova: 90, seminova: 90, peca: 90, tinta: 30, outro: 30 };
+const somaDias = (iso, d) => { const [y, m, dd] = iso.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1, dd + Number(d || 0))); return x.toISOString().slice(0, 10); };
+function garantiasPara(tipo, ori, gar) {
+  gar = Object.assign({}, GAR_PADRAO, gar || {});
+  if (tipo !== 'venda') return [{ desc: 'Serviço realizado e peças trocadas', dias: gar.servico }];
+  const chave = { 'Impressora nova': 'nova', 'Impressora seminova': 'seminova', 'Tinta': 'tinta', 'Peça': 'peca', 'Serviço': 'servico' };
+  return ori.itens.map(i => { const k = chave[i.cat] || 'outro'; return { desc: `${i.cat}: ${i.desc || i.cat}`, dias: gar[k], k, extra: k === 'nova' ? 'Mais a garantia do fabricante: ' + gar.fabricante : '' }; });
+}
+const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce((m, g) => g.ate > m ? g.ate : m, '') : '';
+const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
+const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
+
+const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
 let S = PADRAO();
 async function carregar() {
-  try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); }
+  try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}); }
   catch (e) { try { const d = JSON.parse(localStorage.getItem('bie-gestao') || 'null'); if (d) S = Object.assign(PADRAO(), d); } catch (e2) {} }
 }
 async function salvar() {
@@ -373,7 +389,7 @@ telas.os_det = id => {
     aberta: `<h3>Próximo passo: enviar o orçamento</h3><p class="muted">O PDF sai preenchido, com a assinatura da empresa. O cliente aprova respondendo no WhatsApp.</p>${envioBtns}<div class="btns" style="margin-top:10px"><button class="btn sec" data-a="aprovar">Cliente já aprovou</button></div>`,
     orcamento: `<h3>Aguardando o cliente aprovar</h3><p class="muted">Orçamento enviado em ${dBR(o.orcData)}. Quando ele responder no WhatsApp, marque aqui.</p><div class="btns"><button class="btn ok" data-a="aprovar">✓ Cliente aprovou</button><button class="btn bad" data-a="recusar">Cliente recusou</button></div><details style="margin-top:12px"><summary class="muted">Enviar de novo</summary><div style="margin-top:10px">${envioBtns}</div></details>`,
     aprovada: `<h3>Em manutenção</h3><p class="muted">Aprovado em ${dBR(o.aprovadoEm)}. Quando terminar o serviço, faça o recibo: o cliente assina aqui na tela e você já envia.</p><button class="btn big ok" data-go="#recibo-novo/os/${o.id}">Serviço pronto: fazer recibo</button>`,
-    concluida: `<h3>Serviço concluído</h3>${rec ? `<p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<button class="btn big ok" data-go="#recibo-novo/os/${o.id}">Fazer recibo</button>`}`,
+    concluida: `<h3>Serviço concluído</h3>${rec ? `<p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><p>${garTag(rec)}</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<button class="btn big ok" data-go="#recibo-novo/os/${o.id}">Fazer recibo</button>`}`,
     recusada: `<h3>Orçamento recusado</h3><p class="muted">Se o cliente mudar de ideia, reabra.</p><button class="btn sec" data-a="reabrir">Reabrir OS</button>`
   }[o.status];
   main().innerHTML = `<h2>OS ${num(o.num)} ${tag(o.status)}</h2>
@@ -483,7 +499,7 @@ telas.venda_det = id => {
   const v = S.vendas.find(x => x.id === id); if (!v) return ir('#vendas');
   const rec = v.reciboId && S.recibos.find(r => r.id === v.reciboId), c = v.cliente || {};
   main().innerHTML = `<h2>Venda ${num(v.num)}</h2>
-    <div class="card">${rec ? `<h3>Recibo feito</h3><p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<h3>Próximo passo: recibo</h3><p class="muted">O cliente assina na tela e você já envia por WhatsApp ou e-mail.</p><button class="btn big ok" data-go="#recibo-novo/venda/${v.id}">Fazer recibo</button>`}</div>
+    <div class="card">${rec ? `<h3>Recibo feito</h3><p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><p>${garTag(rec)}</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<h3>Próximo passo: recibo</h3><p class="muted">O cliente assina na tela e você já envia por WhatsApp ou e-mail.</p><button class="btn big ok" data-go="#recibo-novo/venda/${v.id}">Fazer recibo</button>`}</div>
     <div class="card"><h3>Cliente</h3><div class="row"><span>Nome</span><span><a href="#cliente/${encodeURIComponent(chaveCli(c))}">${esc(c.nome)}</a></span></div>${c.tel ? `<div class="row"><span>Telefone</span><span>${esc(c.tel)}</span></div>` : ''}</div>
     <div class="card"><h3>Itens</h3>${v.itens.map(i => `<div class="row"><span>${esc(i.qtd)}× ${esc(i.desc || i.cat)} <small>(${esc(i.cat)})</small></span><span>${brl((i.valor || 0) * i.qtd)}</span></div>`).join('')}
       ${v.equip && (v.equip.modelo || v.equip.serie) ? `<div class="row"><span>Impressora</span><span>${esc(equipTxt(v.equip))}${v.equip.serie ? ' · série ' + esc(v.equip.serie) : ''}</span></div>` : ''}
@@ -500,16 +516,16 @@ telas.venda_det = id => {
 telas.recibo_novo = (tipo, id) => {
   const ori = tipo === 'venda' ? S.vendas.find(x => x.id === id) : S.os.find(x => x.id === id);
   if (!ori) return ir('#recibos');
-  let itens, total, ref, garantia, equip;
+  let itens, total, ref, equip;
   if (tipo === 'venda') {
-    itens = ori.itens.map(i => ({ desc: i.desc || i.cat, sub: i.cat, qtd: i.qtd, valor: i.valor })); total = totalVenda(ori); ref = `Venda nº ${num(ori.num)}`; garantia = S.cfg.garantiaVenda || ''; equip = ori.equip || {};
+    itens = ori.itens.map(i => ({ desc: i.desc || i.cat, sub: i.cat, qtd: i.qtd, valor: i.valor })); total = totalVenda(ori); ref = `Venda nº ${num(ori.num)}`; equip = ori.equip || {};
   } else {
     itens = P.servicos(ori).map(s => ({ desc: s.servico, qtd: 1, valor: s.valor }));
     if (ori.modo === 'visita' && ori.deslocamento) itens.push({ desc: 'Deslocamento (visita no local)', qtd: 1, valor: ori.deslocamento });
     if (ori.pecas) itens.push({ desc: 'Peças', qtd: 1, valor: ori.pecas });
-    total = P.totalOS(ori); ref = `OS nº ${num(ori.num)}`; garantia = S.cfg.garantia || ''; equip = ori.equip || {};
+    total = P.totalOS(ori); ref = `OS nº ${num(ori.num)}`; equip = ori.equip || {};
   }
-  const c = ori.cliente || {};
+  const c = ori.cliente || {}, gars = garantiasPara(tipo, ori, S.cfg.gar);
   main().innerHTML = `<h2>Recibo · ${esc(ref)}</h2>
   <form id="fr">
     <div class="card"><h3>${esc(c.nome)}</h3><p class="muted" style="margin-top:-6px">${esc(equipTxt(equip))}${equip.serie ? ' · série ' + esc(equip.serie) : ''}</p>
@@ -517,9 +533,11 @@ telas.recibo_novo = (tipo, id) => {
       <div class="grid g3" style="margin-top:12px">
         <label class="f">Valor recebido (R$)<input name="total" class="money" inputmode="decimal" value="${esc(mIn(total))}" required></label>
         <label class="f">Forma de pagamento<select name="pagamento">${PAGTOS.map(x => `<option ${x === (ori.pagamento || 'Pix') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-        <label class="f">Garantia<input name="garantia" value="${esc(garantia)}"></label>
       </div>
       <label class="f" style="margin-top:12px">Observação no recibo (opcional)<input name="descricao" placeholder="Ex.: Pago 50% de entrada"></label>
+    </div>
+    <div class="card"><h3>Garantia</h3><p class="muted" style="margin-top:-6px">Prazos pelo Código de Defesa do Consumidor, contados a partir de hoje. Pode aumentar, mas não dá pra ficar abaixo do mínimo da lei.</p>
+      ${gars.map((g, i) => `<div class="svc" style="grid-template-columns:1fr 120px"><div class="t"><b>${esc(g.desc)}</b><span>${g.extra ? esc(g.extra) + ' · ' : ''}mínimo legal: ${GAR_MIN[g.k || 'servico']} dias</span></div><label class="f" style="margin:0">Dias<input name="gd_${i}" type="number" min="${GAR_MIN[g.k || 'servico']}" inputmode="numeric" value="${g.dias}"></label></div>`).join('')}
     </div>
     <div class="card"><h3>Assinatura do cliente</h3>
       <div class="tog" style="margin-bottom:12px"><label><input type="radio" name="pres" value="sim" checked>Cliente está aqui: assinar agora</label><label><input type="radio" name="pres" value="nao">Sem assinatura (atendimento à distância)</label></div>
@@ -535,16 +553,18 @@ telas.recibo_novo = (tipo, id) => {
     e.preventDefault();
     const sim = f.pres.value === 'sim';
     if (sim && pad.vazio()) { toast('Falta a assinatura do cliente.'); return; }
+    const hojeIso = hoje();
+    const garantias = gars.map((g, i) => { const min = GAR_MIN[g.k || 'servico']; const dias = Math.max(min, parseInt(f['gd_' + i].value) || g.dias); return { desc: g.desc, dias, extra: g.extra || '', ate: somaDias(hojeIso, dias) }; });
     S.seq.recibo++;
     const r = { id: uid(), num: S.seq.recibo, data: hoje(), criado: agora(), tipo: tipo === 'venda' ? 'venda' : 'servico', refId: ori.id, ref, cliente: { ...c }, equip: { ...equip }, itens,
-      total: money(f.total.value) || 0, pagamento: f.pagamento.value, garantia: f.garantia.value.trim(), descricao: f.descricao.value.trim(),
+      total: money(f.total.value) || 0, pagamento: f.pagamento.value, garantias, descricao: f.descricao.value.trim(),
       assinatura: sim ? pad.png() : null, assinadoEm: sim ? agora() : null };
     S.recibos.push(r); ori.reciboId = r.id;
     if (tipo !== 'venda') { ori.status = 'concluida'; ori.concluidoEm = hoje(); (ori.hist = ori.hist || []).push({ q: agora(), t: `Serviço concluído · recibo ${num(r.num)}${sim ? ' assinado pelo cliente' : ''}` }); }
     await salvar(); ir(`#recibo/${r.id}/novo`);
   };
 };
-const msgRec = r => `Olá, ${primeiro(r.cliente.nome)}! Segue o seu recibo nº ${num(r.num)} da ${S.cfg.nome || 'Bulk Ink Express'}${r.total ? `, no valor de ${brl(r.total)}` : ''}.${r.garantia ? ` Garantia: ${r.garantia}.` : ''}\n\nObrigado pela confiança!`;
+const msgRec = r => `Olá, ${primeiro(r.cliente.nome)}! Segue o seu recibo nº ${num(r.num)} da ${S.cfg.nome || 'Bulk Ink Express'}${r.total ? `, no valor de ${brl(r.total)}` : ''}.${garAte(r) ? ` Garantia até ${dBR(garAte(r))} (detalhes no recibo).` : (r.garantia ? ` Garantia: ${r.garantia}.` : '')}\n\nObrigado pela confiança!`;
 telas.recibo_det = (id, novo) => {
   const r = S.recibos.find(x => x.id === id); if (!r) return ir('#recibos');
   const c = r.cliente || {}, pdf = () => P.recibo(r, S.cfg, LOGO), arq = nomeArq('Recibo', r.num, c.nome);
@@ -554,7 +574,7 @@ telas.recibo_det = (id, novo) => {
     <button class="btn sec" data-a="ver" style="width:100%;margin-bottom:14px">${ICO.doc}Ver o PDF</button>
     <div class="card"><h3>${esc(c.nome)}</h3>
       <div class="row"><span>Referente a</span><span>${esc(r.ref)}</span></div><div class="row"><span>Data</span><span>${dBR(r.data)}</span></div>
-      <div class="row"><span>Pagamento</span><span>${esc(r.pagamento)}</span></div>${r.garantia ? `<div class="row"><span>Garantia</span><span>${esc(r.garantia)}</span></div>` : ''}
+      <div class="row"><span>Pagamento</span><span>${esc(r.pagamento)}</span></div>${(r.garantias || []).map(g => `<div class="row"><span>Garantia · ${esc(g.desc)}</span><span>${g.dias} dias, até ${dBR(g.ate)}</span></div>`).join('')}${r.garantia ? `<div class="row"><span>Garantia</span><span>${esc(r.garantia)}</span></div>` : ''}<div style="margin-top:8px">${garTag(r)}</div>
       <div class="tot" style="margin-top:10px"><span>Valor</span><span>${brl(r.total)}</span></div>
       ${r.assinatura ? `<p class="muted">Assinatura do cliente:</p><img class="sig-prev" src="${r.assinatura}" alt="Assinatura do cliente">` : '<p class="muted">Sem assinatura do cliente.</p>'}
     </div>
@@ -586,10 +606,10 @@ function buscaHist(q) {
     const sv = P.servicos(o);
     return `<a class="item" href="#os/${o.id}" style="align-items:flex-start"><div class="m"><b>${dBR(o.data)} · OS ${num(o.num)} · ${esc(o.cliente?.nome || '')}</b>
       <span>${esc(equipTxt(o.equip))}${o.equip?.serie ? ' · série ' + esc(o.equip.serie) : ''}</span>
-      <span style="white-space:normal;color:#1a1a1a;margin-top:4px">${sv.length ? sv.map(x => '• ' + esc(x.servico)).join('<br>') : esc(o.defeito || 'Sem serviço marcado')}</span>${contaFotos(o) ? `<span>${contaFotos(o)}</span>` : ''}${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`;
+      <span style="white-space:normal;color:#1a1a1a;margin-top:4px">${sv.length ? sv.map(x => '• ' + esc(x.servico)).join('<br>') : esc(o.defeito || 'Sem serviço marcado')}</span>${contaFotos(o) ? `<span>${contaFotos(o)}</span>` : ''}${garTag(reciboDe(o))}${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`;
   };
   return `${os.length ? `<h3 style="margin-top:6px">Manutenções (${os.length})</h3><div class="list">${os.map(card).join('')}</div>` : ''}
-    ${vs.length ? `<h3 style="margin-top:18px">Vendas (${vs.length})</h3><div class="list">${vs.map(v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>${dBR(v.data)} · Venda ${num(v.num)} · ${esc(v.cliente?.nome || '')}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))}${v.equip?.serie ? ' · série ' + esc(v.equip.serie) : ''}</span></div><div class="r">${brl(totalVenda(v))}</div></a>`).join('')}</div>` : ''}`;
+    ${vs.length ? `<h3 style="margin-top:18px">Vendas (${vs.length})</h3><div class="list">${vs.map(v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>${dBR(v.data)} · Venda ${num(v.num)} · ${esc(v.cliente?.nome || '')}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))}${v.equip?.serie ? ' · série ' + esc(v.equip.serie) : ''}</span>${garTag(reciboDe(v))}</div><div class="r">${brl(totalVenda(v))}</div></a>`).join('')}</div>` : ''}`;
 }
 telas.historico = q0 => {
   main().innerHTML = `<h2>Histórico</h2><p class="muted" style="margin-top:-8px">Busque manutenções e vendas antigas pelo <b>número de série</b> da impressora, <b>nome</b> do cliente, <b>CPF/CNPJ</b> ou telefone.</p>
@@ -616,12 +636,16 @@ telas.ajustes = sub => {
   main().innerHTML = `<h2>Ajustes</h2>
   ${cartaoInstalar() || '<p class="muted">✓ O app já está instalado na tela inicial deste aparelho.</p>'}
   <form id="fc" class="card"><h3>Dados da empresa</h3><p class="muted" style="margin-top:-6px">Saem no topo e nas assinaturas de todos os PDFs. Campo vazio não aparece.</p>
-    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('garantia', 'Garantia de serviço')}${campo('garantiaVenda', 'Garantia de venda')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
+    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
     <button class="btn" style="margin-top:14px" type="submit">Salvar dados</button></form>
   <div class="card"><h3>Assinatura da empresa</h3><p class="muted" style="margin-top:-6px">Faça uma vez. Ela entra sozinha no orçamento, na OS, no checklist e no recibo.</p>
     ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
     ${padHTML('padE', c.assinatura ? 'Assine de novo para trocar' : 'Assine aqui com o dedo ou a caneta')}
     <div class="btns" style="margin-top:10px"><button class="btn sec" id="limparE">Limpar</button><button class="btn" id="salvarE">Salvar assinatura</button></div></div>
+  <form class="card" id="fg"><h3>Prazos de garantia</h3><p class="muted" style="margin-top:-6px">Já vêm pelo Código de Defesa do Consumidor: 90 dias para serviço, impressora (nova ou seminova) e peça, e 30 dias para tinta. Pode aumentar, mas não diminuir. Na impressora nova, a garantia do fabricante soma-se aos 90 dias.</p>
+    <div class="grid g3">${[['servico', 'Manutenção / serviço'], ['nova', 'Impressora nova'], ['seminova', 'Impressora seminova'], ['peca', 'Peça'], ['tinta', 'Tinta'], ['outro', 'Outros itens']].map(([k, r]) => `<label class="f">${r} (dias)<input name="${k}" type="number" min="${GAR_MIN[k]}" inputmode="numeric" value="${esc((c.gar || GAR_PADRAO)[k])}"></label>`).join('')}</div>
+    <label class="f" style="margin-top:12px">Garantia do fabricante (impressora nova)<input name="fabricante" value="${esc((c.gar || GAR_PADRAO).fabricante)}"></label>
+    <button class="btn" style="margin-top:14px" type="submit">Salvar prazos</button></form>
   <form class="card" id="fpin"><h3>Senha do app</h3><p class="muted" style="margin-top:-6px">${c.pinHash ? 'O app pede a senha ao abrir e depois de 5 minutos fora dele.' : 'Coloque uma senha para só você abrir o app neste aparelho.'} Anote a senha: sem ela, só dá pra entrar apagando os dados.</p>
     <div class="grid g2"><label class="f">${c.pinHash ? 'Nova senha' : 'Senha'} (4 a 12 números)<input name="p1" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,12}"></label><label class="f">Repita a senha<input name="p2" type="password" inputmode="numeric" autocomplete="new-password"></label></div>
     <div class="btns" style="margin-top:12px"><button class="btn" type="submit">${c.pinHash ? 'Trocar senha' : 'Ativar senha'}</button>${c.pinHash ? '<button class="btn bad" type="button" id="tirarPin">Tirar a senha</button>' : ''}</div></form>
@@ -631,6 +655,13 @@ telas.ajustes = sub => {
   <p class="muted" style="text-align:center">App de Manutenção · versão 1</p>`;
   const f = $('#fc');
   f.onsubmit = async e => { e.preventDefault(); const fd = new FormData(f); for (const [k, v] of fd) S.cfg[k] = k === 'validade' ? (parseInt(v) || 7) : String(v).trim(); await salvar(); toast('Dados da empresa salvos.'); };
+  const fg = $('#fg');
+  fg.onsubmit = async e => {
+    e.preventDefault(); const g = { ...GAR_PADRAO, ...(S.cfg.gar || {}) }; let ajustou = false;
+    Object.keys(GAR_MIN).forEach(k => { let v = parseInt(fg[k].value) || GAR_PADRAO[k]; if (v < GAR_MIN[k]) { v = GAR_MIN[k]; ajustou = true; } g[k] = v; });
+    g.fabricante = fg.fabricante.value.trim(); S.cfg.gar = g; await salvar();
+    toast(ajustou ? 'Salvo. Alguns prazos voltaram ao mínimo da lei.' : 'Prazos de garantia salvos.'); render();
+  };
   const fp = $('#fpin');
   fp.onsubmit = async e => {
     e.preventDefault(); const a = fp.p1.value.trim(), b = fp.p2.value.trim();

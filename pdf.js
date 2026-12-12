@@ -338,7 +338,7 @@ function orcamento(os, cfg, logo) {
   P.lista([
     'O serviço só é feito após a sua aprovação. Para aprovar, é só responder este orçamento pelo WhatsApp.',
     os.modo === 'visita' ? 'Se não aprovar, paga apenas o deslocamento.' : 'Prefere trazer a impressora? Sem taxa de deslocamento.',
-    `Garantia por escrito (${cfg.garantia || '90 dias'}). Peça substituída devolvida ao cliente.`,
+    `Garantia por escrito de ${(cfg.gar && cfg.gar.servico) || 90} dias, conforme o Código de Defesa do Consumidor. Peça substituída devolvida ao cliente.`,
     'Pagamento: Pix, dinheiro ou cartão.' + (cfg.pix ? ' Chave Pix: ' + cfg.pix : '')
   ]);
   P.assinaturas([assinaturaEmpresa(cfg)]);
@@ -408,10 +408,18 @@ function recibo(rec, cfg, logo) {
   if (!linhas.length) linhas.push([{ t: rec.descricao || 'Serviço', b: 1 }, '1', brl(total)]);
   P.tabela([{ t: 'Descrição', w: 128 }, { t: 'Qtd', w: 18, a: 'r' }, { t: 'Valor', w: 40, a: 'r' }], linhas);
   P.totais([['Forma de pagamento', rec.pagamento || '-']], total ? brl(total) : '', 'TOTAL PAGO');
-  const cond = [];
-  if (rec.garantia) cond.push(`Garantia: ${rec.garantia}, a contar desta data${rec.tipo === 'venda' ? '' : ', para o serviço realizado'}.`);
-  if (rec.descricao) cond.push(rec.descricao);
-  if (cond.length) P.lista(cond);
+  if (rec.descricao) P.lista([rec.descricao]);
+  if (rec.garantias && rec.garantias.length) {
+    P.secao(1, 'Garantia');
+    P.tabela([{ t: 'Item', w: 112 }, { t: 'Prazo', w: 34, a: 'r' }, { t: 'Válida até', w: 40, a: 'r' }],
+      rec.garantias.map(g => [{ t: g.desc, b: 1, s: g.extra || '' }, `${g.dias} dias`, dataBR(g.ate)]));
+    P.lista([
+      `Prazos contados a partir de ${dataBR(rec.data)}, conforme o Código de Defesa do Consumidor (art. 26). A garantia do fabricante soma-se à garantia legal (art. 50).`,
+      rec.tipo === 'venda' ? 'Cobre defeitos de fabricação ou funcionamento do produto.' : 'Cobre o serviço realizado e as peças trocadas, caso o mesmo defeito volte.',
+      'Não cobre: mau uso, queda ou transporte inadequado, tinta de má qualidade ou não recomendada, ligação em tensão errada, conserto ou abertura por terceiros, e desgaste natural de peças e consumíveis.',
+      'Para usar a garantia, apresente este recibo.'
+    ]);
+  } else if (rec.garantia) P.lista([`Garantia: ${rec.garantia}, a contar desta data.`]);
   P.font(9, false).text(t(`${cfg.cidade || 'São Luís - MA'}, ${dataExtenso(rec.data)}.`), ML, P.y + 3); P.y += 5;
   P.assinaturas([assinaturaEmpresa(cfg), { img: rec.assinatura || null, rot: 'Cliente', sub: (c.nome || '') + (rec.assinadoEm ? ' · assinado no atendimento' : '') }]);
   P.rodape(MARCA);

@@ -197,6 +197,7 @@ telas.inicio = () => {
   const diasBk = S.backup ? Math.floor((Date.now() - new Date(S.backup)) / 864e5) : null;
   const temDados = S.os.length + S.vendas.length > 0;
   main().innerHTML = `
+    ${cartaoInstalar()}
     ${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
     ${temDados && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
     <div class="home-act">
@@ -553,6 +554,7 @@ telas.ajustes = sub => {
   const c = S.cfg;
   const campo = (k, rot, extra = '') => `<label class="f">${rot}<input name="${k}" value="${esc(c[k])}" ${extra}></label>`;
   main().innerHTML = `<h2>Ajustes</h2>
+  ${cartaoInstalar() || '<p class="muted">✓ O app já está instalado na tela inicial deste aparelho.</p>'}
   <form id="fc" class="card"><h3>Dados da empresa</h3><p class="muted" style="margin-top:-6px">Saem no topo e nas assinaturas de todos os PDFs. Campo vazio não aparece.</p>
     <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('garantia', 'Garantia de serviço')}${campo('garantiaVenda', 'Garantia de venda')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
     <button class="btn" style="margin-top:14px" type="submit">Salvar dados</button></form>
@@ -606,6 +608,27 @@ const ICO = {
   doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></svg>'
 };
 
+
+
+// ===== Colocar o app na tela inicial =====
+let instPrompt = null;
+const instalado = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ua = navigator.userAgent || '';
+const plat = /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|Line\/|TikTok/i.test(ua) ? 'inapp'
+  : /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ios'
+  : /Android/i.test(ua) ? 'android' : 'desktop';
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instPrompt = e; });
+window.addEventListener('appinstalled', () => { instPrompt = null; toast('Pronto! O ícone do app está na tela inicial.'); render(); });
+async function instalar() {
+  if (instPrompt) { instPrompt.prompt(); try { await instPrompt.userChoice; } catch (e) {} instPrompt = null; return; }
+  $$('#inst .os-steps').forEach(d => d.classList.toggle('on', d.dataset.os === plat));
+  const d = $('#inst'); if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+const cartaoInstalar = () => instalado() ? '' : `<div class="inst-card"><img src="icon-192.png" alt=""><div><b>Colocar na tela inicial</b><span>Deixe o ícone do app no celular ou no tablet.</span></div><button class="btn" type="button" data-instalar>Instalar</button></div>`;
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-instalar]')) instalar();
+  if (e.target.id === 'instOk') { const d = $('#inst'); d.close ? d.close() : d.removeAttribute('open'); }
+});
 
 // ===== Senha do app (PIN) =====
 const hashPin = async pin => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bie-gestao:' + pin)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };

@@ -1,6 +1,6 @@
 // Guarda o App de Manutenção no aparelho para abrir mesmo sem internet.
 // Sempre busca a versão nova primeiro; o que está guardado só é usado sem internet.
-const CACHE = 'bie-gestao-v2';
+const CACHE = 'bie-gestao-v3';
 const FILES = ['./', './index.html', './app.js', './pdf.js', './jspdf.umd.min.js', './logo-doc.png', './manifest.webmanifest', 'icone.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();

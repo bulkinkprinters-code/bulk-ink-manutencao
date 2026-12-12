@@ -1,0 +1,622 @@
+// App de Manutenção · Bulk Ink Express
+// Tudo fica guardado no próprio aparelho (IndexedDB). Faça cópia de segurança em Ajustes.
+(function () {
+'use strict';
+const P = window.BIE_PDF, CK = P.CK;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brl = v => P.brl(v) || 'R$ 0,00';
+const num = P.num;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const hoje = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const agora = () => new Date().toISOString();
+const dBR = P.dataBR;
+const money = s => { if (s === null || s === undefined) return null; s = String(s).replace(/[R$\s]/g, ''); if (!s) return null; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); const n = parseFloat(s); return isNaN(n) ? null : Math.round(n * 100) / 100; };
+const mIn = v => (v === null || v === undefined || v === '') ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const digitos = s => String(s || '').replace(/\D/g, '');
+const slug = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
+const primeiro = n => String(n || '').trim().split(/\s+/)[0] || '';
+
+const MODELOS = {
+  Epson: ['L1250', 'L3110', 'L3150', 'L3210', 'L3250', 'L3251', 'L4150', 'L4160', 'L4260', 'L5190', 'L5290', 'L6161', 'L6171', 'L6191', 'L6270', 'L8050', 'L14150', 'L375', 'L380', 'L395', 'L396', 'L495', 'L655', 'L805', 'L1300'],
+  Canon: ['G1100', 'G1110', 'G2100', 'G2110', 'G2160', 'G2170', 'G3100', 'G3110', 'G3160', 'G3170', 'G3260', 'G3270', 'G4100', 'G4110', 'G4170', 'G5010', 'G6010', 'G7010'],
+  HP: ['Smart Tank 500', 'Smart Tank 510', 'Smart Tank 512', 'Smart Tank 514', 'Smart Tank 515', 'Smart Tank 517', 'Smart Tank 519', 'Smart Tank 530', 'Smart Tank 532', 'Smart Tank 580', 'Smart Tank 581', 'Smart Tank 585', 'Smart Tank 615', 'Smart Tank 617', 'Smart Tank 670', 'Smart Tank 720', 'Smart Tank 750', 'Smart Tank 790']
+};
+const TIPOS_IMP = ['Multifuncional de tanque', 'Impressora de tanque (só imprime)', 'Impressora de cartucho', 'Impressora com Bulk Ink'];
+const ORIGENS = ['Balcão / visita', 'Site', 'WhatsApp', 'Indicação', 'Instagram / Facebook', 'Outro'];
+const PAGTOS = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Outro'];
+const CATS = ['Impressora nova', 'Impressora seminova', 'Tinta', 'Peça', 'Serviço', 'Outro'];
+const ST = { aberta: 'Aberta', orcamento: 'Aguardando aprovação', aprovada: 'Em manutenção', concluida: 'Concluída', recusada: 'Recusada' };
+const COR = ['#00AEEF', '#7a4fd6', '#EC008C', '#ff8a00', '#0B1F3A'];
+
+// ===== Armazenamento =====
+const DB = {
+  db: null,
+  abrir() { return this.db || (this.db = new Promise((ok, erro) => { const r = indexedDB.open('bie-gestao', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); })); },
+  async get(k) { const db = await this.abrir(); return new Promise((ok, erro) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => erro(q.error); }); },
+  async set(k, v) { const db = await this.abrir(); return new Promise((ok, erro) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => ok(); tx.onerror = () => erro(tx.error); }); }
+};
+const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', garantia: '90 dias', garantiaVenda: '90 dias', validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
+let S = PADRAO();
+async function carregar() {
+  try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); }
+  catch (e) { try { const d = JSON.parse(localStorage.getItem('bie-gestao') || 'null'); if (d) S = Object.assign(PADRAO(), d); } catch (e2) {} }
+}
+async function salvar() {
+  try { await DB.set('dados', JSON.parse(JSON.stringify(S))); }
+  catch (e) { try { localStorage.setItem('bie-gestao', JSON.stringify(S)); } catch (e2) { toast('Não consegui salvar. Faça uma cópia de segurança.'); } }
+}
+
+// ===== Utilidades de tela =====
+let tt;
+function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); }
+const main = () => $('#main');
+const ir = h => { if (location.hash === h) render(); else location.hash = h; };
+const tag = st => `<span class="tag t-${st}">${esc(ST[st] || st)}</span>`;
+const equipTxt = e => P.equipTxt(e) || 'Impressora';
+let LOGO = null;
+async function carregarLogo() {
+  try { const b = await (await fetch('logo-doc.png')).blob(); LOGO = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); }); } catch (e) { LOGO = null; }
+}
+function abrirArquivo(blob, nome, baixar) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.rel = 'noopener';
+  if (baixar) a.download = nome; else a.target = '_blank';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const waLink = (tel, txt) => { let d = digitos(tel); if (d.length === 10 || d.length === 11) d = '55' + d; return `https://wa.me/${d}?text=${encodeURIComponent(txt)}`; };
+// Envia o PDF pelo menu de compartilhar do aparelho (WhatsApp, Gmail...). Se o aparelho não deixar, baixa o PDF e abre a conversa.
+async function enviar(via, blob, nome, cli, msg) {
+  const file = new File([blob], nome, { type: 'application/pdf' });
+  if (via === 'email' && cli.email && navigator.clipboard) navigator.clipboard.writeText(cli.email).catch(() => {});
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: nome.replace(/\.pdf$/, ''), text: msg });
+      if (via === 'email' && cli.email) toast('E-mail do cliente copiado: cole no campo "Para".', 5000);
+      return true;
+    } catch (e) { if (e && e.name === 'AbortError') return false; }
+  }
+  abrirArquivo(blob, nome, true);
+  if (via === 'wa') {
+    if (digitos(cli.tel).length >= 10) window.open(waLink(cli.tel, msg), '_blank', 'noopener');
+    toast('PDF salvo no aparelho. Anexe o arquivo na conversa do WhatsApp.', 6000);
+  } else {
+    location.href = `mailto:${encodeURIComponent(cli.email || '')}?subject=${encodeURIComponent(nome.replace(/\.pdf$/, '').replace(/-/g, ' '))}&body=${encodeURIComponent(msg)}`;
+    toast('PDF salvo no aparelho. Anexe o arquivo no e-mail.', 6000);
+  }
+  return true;
+}
+const telMask = el => el.addEventListener('input', () => {
+  let v = digitos(el.value).slice(0, 11);
+  if (v.length > 6) v = `(${v.slice(0, 2)}) ${v.slice(2, v.length - 4)}-${v.slice(-4)}`; else if (v.length > 2) v = `(${v.slice(0, 2)}) ${v.slice(2)}`;
+  el.value = v;
+});
+const moneyBlur = root => $$('input.money', root).forEach(i => i.addEventListener('blur', () => { const v = money(i.value); i.value = v === null ? '' : mIn(v); }));
+
+// ===== Assinatura na tela (dedo ou caneta) =====
+function assinaturaPad(canvas) {
+  const ctx = canvas.getContext('2d'); let desenhando = false, vazio = true, ult = null;
+  const ajustar = () => {
+    const r = canvas.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
+    ctx.setTransform(d, 0, 0, d, 0, 0); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0B1F3A'; ctx.lineWidth = 2.4; vazio = true;
+    const h = canvas.parentElement.querySelector('.hint'); if (h) h.hidden = false;
+  };
+  const pos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  canvas.addEventListener('pointerdown', e => {
+    e.preventDefault(); desenhando = true; ult = pos(e); canvas.setPointerCapture(e.pointerId);
+    ctx.beginPath(); ctx.arc(ult.x, ult.y, 1.2, 0, Math.PI * 2); ctx.fillStyle = '#0B1F3A'; ctx.fill();
+    vazio = false; const h = canvas.parentElement.querySelector('.hint'); if (h) h.hidden = true;
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!desenhando) return; e.preventDefault();
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    evs.forEach(ev => { const p = pos(ev); ctx.lineWidth = ev.pressure && ev.pointerType === 'pen' ? 1.4 + ev.pressure * 2.4 : 2.4; ctx.beginPath(); ctx.moveTo(ult.x, ult.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ult = p; });
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => canvas.addEventListener(t, () => { desenhando = false; }));
+  ajustar();
+  let w = canvas.getBoundingClientRect().width;
+  const onR = () => { const nw = canvas.getBoundingClientRect().width; if (Math.abs(nw - w) > 2 && document.body.contains(canvas)) { w = nw; ajustar(); } };
+  window.addEventListener('resize', onR);
+  return {
+    limpar: ajustar,
+    vazio: () => vazio,
+    png() { // recorta só a parte desenhada
+      const W = canvas.width, H = canvas.height, d = ctx.getImageData(0, 0, W, H).data;
+      let x0 = W, y0 = H, x1 = 0, y1 = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 <= x0) return null;
+      const pad = 8, c = document.createElement('canvas'); c.width = x1 - x0 + pad * 2; c.height = y1 - y0 + pad * 2;
+      c.getContext('2d').drawImage(canvas, x0 - pad, y0 - pad, c.width, c.height, 0, 0, c.width, c.height);
+      return c.toDataURL('image/png');
+    }
+  };
+}
+const padHTML = (id, dica) => `<div class="pad-wrap"><canvas id="${id}"></canvas><div class="base"></div><div class="hint">${esc(dica)}</div></div>`;
+
+// ===== Clientes (montados a partir do histórico) =====
+const chaveCli = c => digitos(c?.tel) || String(c?.nome || '').trim().toLowerCase();
+function clientes() {
+  const m = new Map();
+  const add = (c, data) => {
+    if (!c || !(c.nome || c.tel)) return; const k = chaveCli(c); const a = m.get(k) || { k, ult: '' };
+    ['nome', 'tel', 'email', 'endereco', 'doc'].forEach(f => { if (c[f] && (!a[f] || (data || '') >= a.ult)) a[f] = c[f]; });
+    if ((data || '') > a.ult) a.ult = data || ''; m.set(k, a);
+  };
+  S.os.forEach(o => add(o.cliente, o.data)); S.vendas.forEach(v => add(v.cliente, v.data)); S.recibos.forEach(r => add(r.cliente, r.data));
+  return [...m.values()].sort((a, b) => (b.ult || '').localeCompare(a.ult || ''));
+}
+const clienteCampos = (c = {}) => `
+  <div class="grid g2">
+    <label class="f">Nome do cliente *<input name="c_nome" list="dl-cli" required autocomplete="off" value="${esc(c.nome)}"></label>
+    <label class="f">WhatsApp / telefone<input name="c_tel" type="tel" inputmode="tel" placeholder="(98) 9 0000-0000" value="${esc(c.tel)}"></label>
+    <label class="f">E-mail<input name="c_email" type="email" inputmode="email" value="${esc(c.email)}"></label>
+    <label class="f">Endereço / bairro<input name="c_endereco" value="${esc(c.endereco)}"></label>
+    <label class="f">CPF ou CNPJ (opcional, sai no recibo)<input name="c_doc" inputmode="numeric" value="${esc(c.doc)}"></label>
+  </div>
+  <datalist id="dl-cli">${clientes().map(c => `<option value="${esc(c.nome)}">${esc(c.tel || '')}</option>`).join('')}</datalist>`;
+function ligarCliente(form) {
+  telMask(form.c_tel);
+  form.c_nome.addEventListener('change', () => {
+    const c = clientes().find(x => (x.nome || '').toLowerCase() === form.c_nome.value.trim().toLowerCase()); if (!c) return;
+    ['tel', 'email', 'endereco', 'doc'].forEach(f => { if (!form['c_' + f].value && c[f]) form['c_' + f].value = c[f]; });
+    toast('Dados do cliente preenchidos pelo histórico.');
+  });
+}
+const lerCliente = f => ({ nome: f.c_nome.value.trim(), tel: f.c_tel.value.trim(), email: f.c_email.value.trim(), endereco: f.c_endereco.value.trim(), doc: f.c_doc.value.trim() });
+const equipCampos = (e = {}) => `
+  <div class="grid g2">
+    <label class="f">Impressora (tipo)<input name="e_impressora" list="dl-tipo" value="${esc(e.impressora)}" placeholder="Multifuncional de tanque"></label>
+    <label class="f">Marca<select name="e_marca">${['', 'Epson', 'Canon', 'HP', 'Brother', 'Outra'].map(m => `<option ${m === (e.marca || '') ? 'selected' : ''} value="${m}">${m || 'Escolha'}</option>`).join('')}</select></label>
+    <label class="f">Modelo<input name="e_modelo" list="dl-mod" value="${esc(e.modelo)}" placeholder="Ex.: L3250" autocomplete="off"></label>
+    <label class="f">Número de série<input name="e_serie" value="${esc(e.serie)}" autocapitalize="characters" placeholder="Etiqueta atrás da impressora"></label>
+  </div>
+  <datalist id="dl-tipo">${TIPOS_IMP.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+  <datalist id="dl-mod"></datalist>`;
+function ligarEquip(form) {
+  const fill = () => { $('#dl-mod').innerHTML = (MODELOS[form.e_marca.value] || []).map(m => `<option value="${esc(m)}">`).join(''); };
+  form.e_marca.addEventListener('change', fill); fill();
+}
+const lerEquip = f => ({ impressora: f.e_impressora.value.trim(), marca: f.e_marca.value, modelo: f.e_modelo.value.trim(), serie: f.e_serie.value.trim().toUpperCase() });
+
+// ===== Telas =====
+const telas = {};
+
+telas.inicio = () => {
+  const mes = hoje().slice(0, 7);
+  const conclMes = S.recibos.filter(r => (r.data || '').startsWith(mes) && r.tipo !== 'venda');
+  const vendMes = S.recibos.filter(r => (r.data || '').startsWith(mes) && r.tipo === 'venda');
+  const somaR = arr => arr.reduce((s, r) => s + (Number(r.total) || 0), 0);
+  const aguard = S.os.filter(o => o.status === 'orcamento'), manut = S.os.filter(o => o.status === 'aprovada'), abertas = S.os.filter(o => o.status === 'aberta');
+  const avisos = [];
+  if (!S.cfg.assinatura) avisos.push('Falta a <b>assinatura da empresa</b>, que entra no orçamento, na OS e no recibo.');
+  if (!S.cfg.cnpj) avisos.push('O <b>CNPJ</b> ainda está em branco. Quando abrir a empresa, é só preencher em Ajustes.');
+  const diasBk = S.backup ? Math.floor((Date.now() - new Date(S.backup)) / 864e5) : null;
+  const temDados = S.os.length + S.vendas.length > 0;
+  main().innerHTML = `
+    ${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
+    ${temDados && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
+    <div class="home-act">
+      <button data-go="#atendimento/novo" style="background:linear-gradient(135deg,#00AEEF,#0077c8)">+ Novo atendimento<span>Checklist que vira OS</span></button>
+      <button data-go="#atendimento/novo/orcamento" style="background:linear-gradient(135deg,#7a4fd6,#EC008C)">+ Novo orçamento<span>Para enviar ao cliente</span></button>
+      <button data-go="#venda/nova" style="background:linear-gradient(135deg,#ff8a00,#EC008C)">+ Nova venda<span>Impressora, tinta, peça</span></button>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Serviços no mês</span><b>${brl(somaR(conclMes))}</b><span>${conclMes.length} recibo(s)</span></div>
+      <div class="kpi"><span>Vendas no mês</span><b>${brl(somaR(vendMes))}</b><span>${vendMes.length} venda(s)</span></div>
+      <div class="kpi"><span>Aguardando aprovação</span><b>${aguard.length}</b></div>
+      <div class="kpi"><span>Em manutenção</span><b>${manut.length}</b></div>
+    </div>
+    <div class="card"><h3>Histórico de manutenções</h3><label class="f"><input id="busca" type="search" placeholder="Nº de série, nome, CPF ou telefone" autocomplete="off"></label><div id="res" style="margin-top:10px"></div></div>
+    ${bloco('Em manutenção', manut)}${bloco('Aguardando o cliente aprovar', aguard)}${bloco('Checklist feito, falta enviar orçamento', abertas)}
+    ${!temDados ? '<p class="empty">Nenhum atendimento ainda. Toque em "Novo atendimento" para começar.</p>' : ''}`;
+  $$('[data-go]').forEach(b => b.onclick = () => ir(b.dataset.go));
+  const busca = $('#busca');
+  busca.oninput = () => { $('#res').innerHTML = buscaHist(busca.value); };
+};
+const bloco = (tit, arr) => arr.length ? `<h3 style="margin-top:18px">${esc(tit)} (${arr.length})</h3><div class="list">${arr.slice(0, 6).map(itemOS).join('')}</div>` : '';
+const itemOS = o => `<a class="item" href="#os/${o.id}"><div class="m"><b>OS ${num(o.num)} · ${esc(o.cliente?.nome || 'Sem nome')}</b><span>${esc(equipTxt(o.equip))} · ${dBR(o.data)}</span>${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`;
+
+function listaFiltrada(titulo, base, filtros, itemFn, botao) {
+  let f = filtros[0][0], q = '';
+  main().innerHTML = `<h2>${titulo}</h2>${botao || ''}
+    <label class="f" style="margin:12px 0"><input id="q" type="search" placeholder="Buscar por nome, telefone, modelo ou nº"></label>
+    <div class="chips">${filtros.map(([k, n]) => `<button data-f="${k}" aria-pressed="${k === f}">${n}</button>`).join('')}</div><div class="list" id="lst"></div>`;
+  const draw = () => {
+    const qd = digitos(q);
+    const arr = base().filter(x => filtros.find(y => y[0] === f)[2](x)).filter(x => {
+      if (!q) return true; const s = JSON.stringify([x.cliente, x.equip, x.itens, num(x.num)]).toLowerCase();
+      return s.includes(q.toLowerCase()) || (qd.length >= 3 && digitos(s).includes(qd));
+    });
+    $('#lst').innerHTML = arr.length ? arr.map(itemFn).join('') : '<p class="empty">Nada por aqui.</p>';
+  };
+  $('.chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; f = b.dataset.f; $$('.chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); };
+  $('#q').oninput = e => { q = e.target.value.trim(); draw(); };
+  $$('[data-go]').forEach(b => b.onclick = () => ir(b.dataset.go));
+  draw();
+}
+const porData = arr => [...arr].sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.num || 0) - (a.num || 0));
+
+telas.os = () => listaFiltrada('Ordens de Serviço', () => porData(S.os), [
+  ['todas', 'Todas', () => true], ['aberta', 'Abertas', o => o.status === 'aberta'], ['orcamento', 'Aguardando', o => o.status === 'orcamento'],
+  ['aprovada', 'Em manutenção', o => o.status === 'aprovada'], ['concluida', 'Concluídas', o => o.status === 'concluida'], ['recusada', 'Recusadas', o => o.status === 'recusada']
+], itemOS, '<button class="btn big" data-go="#atendimento/novo">+ Novo atendimento (checklist)</button>');
+
+telas.orcamentos = () => listaFiltrada('Orçamentos', () => porData(S.os), [
+  ['enviados', 'Enviados', o => !!o.orcData], ['orcamento', 'Aguardando', o => o.status === 'orcamento'], ['aprov', 'Aprovados', o => ['aprovada', 'concluida'].includes(o.status) && o.orcData],
+  ['recusada', 'Recusados', o => o.status === 'recusada'], ['aberta', 'Falta enviar', o => o.status === 'aberta']
+], o => `<a class="item" href="#os/${o.id}"><div class="m"><b>Orçamento ${num(o.num)} · ${esc(o.cliente?.nome || '')}</b><span>${esc(equipTxt(o.equip))} · ${o.orcData ? 'enviado ' + dBR(o.orcData) : 'não enviado'}</span>${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`,
+'<button class="btn big" data-go="#atendimento/novo/orcamento">+ Novo orçamento</button>');
+
+const totalVenda = v => (v.itens || []).reduce((s, i) => s + (Number(i.valor) || 0) * (Number(i.qtd) || 1), 0);
+telas.vendas = () => listaFiltrada('Vendas', () => porData(S.vendas), [
+  ['todas', 'Todas', () => true], ['imp', 'Impressoras', v => v.itens.some(i => i.cat.startsWith('Impressora'))], ['tinta', 'Tintas', v => v.itens.some(i => i.cat === 'Tinta')],
+  ['peca', 'Peças', v => v.itens.some(i => i.cat === 'Peça')], ['semrec', 'Sem recibo', v => !v.reciboId]
+], v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>Venda ${num(v.num)} · ${esc(v.cliente?.nome || '')}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))} · ${dBR(v.data)}</span>${v.reciboId ? '<span class="tag t-concluida">Com recibo</span>' : '<span class="tag t-orcamento">Sem recibo</span>'}</div><div class="r">${brl(totalVenda(v))}</div></a>`,
+'<button class="btn big" data-go="#venda/nova">+ Nova venda</button>');
+
+telas.recibos = () => listaFiltrada('Recibos', () => porData(S.recibos), [
+  ['todos', 'Todos', () => true], ['servico', 'Serviços', r => r.tipo !== 'venda'], ['venda', 'Vendas', r => r.tipo === 'venda'], ['sem', 'Sem assinatura do cliente', r => !r.assinatura]
+], r => `<a class="item" href="#recibo/${r.id}"><div class="m"><b>Recibo ${num(r.num)} · ${esc(r.cliente?.nome || '')}</b><span>${esc(r.ref || '')} · ${dBR(r.data)} · ${esc(r.pagamento || '')}</span>${r.assinatura ? '<span class="tag t-concluida">Assinado</span>' : '<span class="tag t-orcamento">Sem assinatura</span>'}</div><div class="r">${brl(r.total)}</div></a>`);
+
+// ----- Atendimento: checklist que gera a OS -----
+telas.atendimento = (id, modo) => {
+  const novo = id === 'novo', o = novo ? { data: hoje(), modo: 'trouxe', origem: ORIGENS[0], s1: [], s2: [], s3: [], s4: [], outros: [] } : S.os.find(x => x.id === id);
+  if (!o) return ir('#os');
+  const soOrc = novo && modo === 'orcamento';
+  const sel4 = Object.fromEntries((o.s4 || []).map(s => [s.i, s.valor]));
+  const marcas = (nome, itens, marc, extra = {}) => `<div class="chk">${itens.map((t, i) => `<label><input type="checkbox" name="${nome}" value="${i}" ${marc.includes(i) ? 'checked' : ''}><span>${esc(t)}${extra[i] || ''}</span></label>`).join('')}</div>`;
+  const sec = (n, t) => `<div class="sec-h"><b style="background:${COR[(n - 1) % 5]}">${n}</b><h3 style="margin:0">${esc(t)}</h3></div>`;
+  const outroRow = (x = {}) => `<div class="outro"><input name="o_causa" placeholder="Causa / item" value="${esc(x.causa)}"><input name="o_serv" placeholder="Serviço" value="${esc(x.servico)}"><input name="o_val" class="money" inputmode="decimal" placeholder="R$" value="${esc(mIn(x.valor))}"><button type="button" class="del" aria-label="Remover">×</button></div>`;
+  main().innerHTML = `<h2>${novo ? (soOrc ? 'Novo orçamento' : 'Novo atendimento') : 'Editar OS ' + num(o.num)}</h2>
+  <p class="muted" style="margin-top:-8px">${novo ? 'Preencha na hora do atendimento. Ao salvar, a OS sai pronta com estes dados.' : 'As mudanças valem para a OS, o checklist, o orçamento e o recibo.'}</p>
+  <form id="fa" autocomplete="off">
+    <div class="card"><h3>Atendimento</h3><div class="grid g3">
+      <label class="f">Data<input type="date" name="data" value="${esc(o.data)}" required></label>
+      <label class="f">Como chegou<select name="origem">${ORIGENS.map(x => `<option ${x === o.origem ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label class="f" id="deslBox">Deslocamento (R$)<input name="deslocamento" class="money" inputmode="decimal" placeholder="30,00 a 50,00" value="${esc(mIn(o.deslocamento))}"></label>
+    </div>
+    <div class="tog" style="margin-top:12px"><label><input type="radio" name="modo" value="trouxe" ${o.modo !== 'visita' ? 'checked' : ''}>Cliente trouxe a impressora</label><label><input type="radio" name="modo" value="visita" ${o.modo === 'visita' ? 'checked' : ''}>Visita no local</label></div></div>
+    <div class="card"><h3>Cliente</h3>${clienteCampos(o.cliente)}</div>
+    <div class="card"><h3>Equipamento</h3>${equipCampos(o.equip)}</div>
+    <div class="card"><h3>Problema informado pelo cliente</h3><label class="f"><textarea name="defeito" placeholder="O que o cliente contou: luzes piscando, não puxa papel, falhas na impressão...">${esc(o.defeito)}</textarea></label></div>
+    <details class="card" ${soOrc ? '' : 'open'}><summary>${sec(1, 'Sintomas relatados')}</summary>${marcas('s1', CK.s1, o.s1 || [], { 2: ' <small class="muted">(carro ou papel travado)</small>' })}</details>
+    <details class="card" ${soOrc ? '' : 'open'}><summary>${sec(2, 'Verificações iniciais (sem abrir)')}</summary>${marcas('s2', CK.s2, o.s2 || [])}</details>
+    <details class="card" ${soOrc ? '' : 'open'}><summary>${sec(3, 'Diagnóstico técnico')}</summary>${marcas('s3', CK.s3, o.s3 || [])}
+      <div class="g2m" style="margin-top:10px"><label class="f">Contador das almofadas (%)<input name="contador" inputmode="decimal" value="${esc(o.contador)}"></label><label class="f">Resultado do teste de bocais<input name="nozzle" value="${esc(o.nozzle)}" placeholder="Ex.: falhas no preto"></label></div></details>
+    <div class="card">${sec(4, 'Causa provável e serviço indicado')}<p class="muted" style="margin:0 0 4px">Marque o que foi encontrado e coloque o valor de cada serviço.</p>
+      ${CK.s4.map(([causa, serv, faixa], i) => `<div class="svc"><input type="checkbox" name="s4" value="${i}" ${i in sel4 ? 'checked' : ''} aria-label="${esc(causa)}"><div class="t"><b>${esc(causa)}</b><span>${esc(serv)}${faixa ? ' · ' + esc(faixa) : ''}</span></div><input class="v money" name="v4_${i}" inputmode="decimal" placeholder="R$" value="${esc(mIn(sel4[i]))}"></div>`).join('')}
+      <div id="outros">${(o.outros || []).map(outroRow).join('')}</div>
+      <button type="button" class="btn sec" id="addOutro" style="margin-top:10px">+ Outro serviço</button>
+      <div class="g2m" style="margin-top:12px"><label class="f">Peças (R$)<input name="pecas" class="money" inputmode="decimal" value="${esc(mIn(o.pecas))}"></label></div>
+    </div>
+    <div class="card">${sec(5, 'Atendimento e observações')}
+      <div class="chk"><label><input type="checkbox" name="teste" ${o.teste ? 'checked' : ''}><span>Teste de impressão final OK</span></label><label><input type="checkbox" name="devolvida" ${o.devolvida ? 'checked' : ''}><span>Peça substituída devolvida ao cliente</span></label></div>
+      <label class="f" style="margin-top:8px">Observações<textarea name="obs">${esc(o.obs)}</textarea></label></div>
+    <div class="tot"><span>Total</span><span id="tot">R$ 0,00</span></div>
+    <div class="sticky-save"><button class="btn big" type="submit">${novo ? 'Salvar e gerar OS' : 'Salvar alterações'}</button></div>
+  </form>`;
+  const f = $('#fa');
+  ligarCliente(f); ligarEquip(f); moneyBlur(f);
+  const outros = $('#outros');
+  $('#addOutro').onclick = () => { outros.insertAdjacentHTML('beforeend', outroRow()); moneyBlur(outros.lastElementChild); outros.lastElementChild.querySelector('input').focus(); };
+  outros.onclick = e => { if (e.target.classList.contains('del')) { e.target.parentElement.remove(); calc(); } };
+  const ler = () => {
+    const fd = new FormData(f);
+    const s4 = fd.getAll('s4').map(Number).map(i => ({ i, valor: money(fd.get('v4_' + i)) }));
+    const oc = fd.getAll('o_causa'), os_ = fd.getAll('o_serv'), ov = fd.getAll('o_val');
+    return {
+      data: fd.get('data') || hoje(), origem: fd.get('origem'), modo: fd.get('modo'), deslocamento: money(fd.get('deslocamento')),
+      cliente: lerCliente(f), equip: lerEquip(f), defeito: fd.get('defeito').trim(),
+      s1: fd.getAll('s1').map(Number), s2: fd.getAll('s2').map(Number), s3: fd.getAll('s3').map(Number), contador: fd.get('contador').trim(), nozzle: fd.get('nozzle').trim(),
+      s4, outros: oc.map((c, i) => ({ causa: c.trim(), servico: os_[i].trim(), valor: money(ov[i]) })).filter(x => x.causa || x.servico || x.valor),
+      pecas: money(fd.get('pecas')), teste: fd.has('teste'), devolvida: fd.has('devolvida'), obs: fd.get('obs').trim()
+    };
+  };
+  const calc = () => { const d = ler(); $('#tot').textContent = brl(P.totalOS(d)); $('#deslBox').style.display = d.modo === 'visita' ? '' : 'none'; };
+  f.addEventListener('input', e => {
+    if (e.target.classList.contains('v')) { const cb = e.target.parentElement.querySelector('input[type=checkbox]'); if (e.target.value && !cb.checked) cb.checked = true; }
+    calc();
+  });
+  f.addEventListener('change', calc); calc();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const d = ler();
+    if (!d.cliente.nome) { toast('Coloque o nome do cliente.'); f.c_nome.focus(); return; }
+    let alvo;
+    if (novo) { S.seq.os++; alvo = { id: uid(), num: S.seq.os, status: 'aberta', criado: agora(), hist: [{ q: agora(), t: soOrc ? 'Orçamento criado' : 'Checklist preenchido · OS gerada' }], ...d }; S.os.push(alvo); }
+    else { alvo = Object.assign(o, d); (o.hist = o.hist || []).push({ q: agora(), t: 'OS editada' }); }
+    await salvar(); toast(novo ? `OS ${num(alvo.num)} gerada.` : 'Alterações salvas.');
+    ir('#os/' + alvo.id);
+  };
+};
+
+const msgOrc = (o, cfg) => `Olá, ${primeiro(o.cliente.nome)}! Segue o orçamento nº ${num(o.num)} da ${cfg.nome || 'Bulk Ink Express'} para a sua impressora ${equipTxt(o.equip)}.${P.totalOS(o) ? ` Valor total: ${brl(P.totalOS(o))}.` : ''}\n\nPara aprovar, é só responder *APROVADO* aqui. Validade: ${cfg.validade || 7} dias.`;
+const nomeArq = (tipo, n, nome) => `${tipo}-${num(n)}-${slug(nome) || 'cliente'}.pdf`;
+
+telas.os_det = id => {
+  const o = S.os.find(x => x.id === id); if (!o) return ir('#os');
+  const c = o.cliente || {}, e = o.equip || {}, sv = P.servicos(o), rec = o.reciboId && S.recibos.find(r => r.id === o.reciboId);
+  const envioBtns = `<div class="btns"><button class="btn wa" data-a="orc-wa">${ICO.wa}Enviar orçamento por WhatsApp</button><button class="btn mail" data-a="orc-mail">${ICO.mail}Enviar por e-mail</button></div>`;
+  const passo = {
+    aberta: `<h3>Próximo passo: enviar o orçamento</h3><p class="muted">O PDF sai preenchido, com a assinatura da empresa. O cliente aprova respondendo no WhatsApp.</p>${envioBtns}<div class="btns" style="margin-top:10px"><button class="btn sec" data-a="aprovar">Cliente já aprovou</button></div>`,
+    orcamento: `<h3>Aguardando o cliente aprovar</h3><p class="muted">Orçamento enviado em ${dBR(o.orcData)}. Quando ele responder no WhatsApp, marque aqui.</p><div class="btns"><button class="btn ok" data-a="aprovar">✓ Cliente aprovou</button><button class="btn bad" data-a="recusar">Cliente recusou</button></div><details style="margin-top:12px"><summary class="muted">Enviar de novo</summary><div style="margin-top:10px">${envioBtns}</div></details>`,
+    aprovada: `<h3>Em manutenção</h3><p class="muted">Aprovado em ${dBR(o.aprovadoEm)}. Quando terminar o serviço, faça o recibo: o cliente assina aqui na tela e você já envia.</p><button class="btn big ok" data-go="#recibo-novo/os/${o.id}">Serviço pronto: fazer recibo</button>`,
+    concluida: `<h3>Serviço concluído</h3>${rec ? `<p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<button class="btn big ok" data-go="#recibo-novo/os/${o.id}">Fazer recibo</button>`}`,
+    recusada: `<h3>Orçamento recusado</h3><p class="muted">Se o cliente mudar de ideia, reabra.</p><button class="btn sec" data-a="reabrir">Reabrir OS</button>`
+  }[o.status];
+  main().innerHTML = `<h2>OS ${num(o.num)} ${tag(o.status)}</h2>
+    <div class="card">${passo}</div>
+    <div class="card"><h3>Documentos em PDF</h3><div class="btns">
+      <button class="btn sec" data-a="pdf-os">${ICO.doc}OS (uso interno)</button><button class="btn sec" data-a="pdf-ck">${ICO.doc}Checklist</button><button class="btn sec" data-a="pdf-orc">${ICO.doc}Orçamento</button>${rec ? `<button class="btn sec" data-go="#recibo/${rec.id}">${ICO.doc}Recibo</button>` : ''}
+    </div></div>
+    <div class="card"><h3>Cliente</h3>
+      <div class="row"><span>Nome</span><span><a href="#cliente/${encodeURIComponent(chaveCli(c))}">${esc(c.nome)}</a></span></div>
+      ${c.tel ? `<div class="row"><span>WhatsApp</span><span><a href="${esc(waLink(c.tel, `Olá, ${primeiro(c.nome)}! Aqui é da Bulk Ink Express.`))}" target="_blank" rel="noopener">${esc(c.tel)}</a></span></div>` : ''}
+      ${c.email ? `<div class="row"><span>E-mail</span><span>${esc(c.email)}</span></div>` : ''}${c.endereco ? `<div class="row"><span>Endereço</span><span>${esc(c.endereco)}</span></div>` : ''}
+    </div>
+    <div class="card"><h3>Equipamento e serviço</h3>
+      <div class="row"><span>Impressora</span><span>${esc(equipTxt(e))}</span></div><div class="row"><span>Nº de série</span><span>${esc(e.serie || '-')}</span></div>
+      <div class="row"><span>Problema</span><span>${esc(o.defeito || '-')}</span></div>
+      ${sv.map(s => `<div class="row"><span>${esc(s.servico)}</span><span>${s.valor ? brl(s.valor) : 'a definir'}</span></div>`).join('')}
+      ${o.modo === 'visita' ? `<div class="row"><span>Deslocamento</span><span>${o.deslocamento ? brl(o.deslocamento) : 'a definir'}</span></div>` : ''}${o.pecas ? `<div class="row"><span>Peças</span><span>${brl(o.pecas)}</span></div>` : ''}
+      <div class="tot" style="margin-top:10px"><span>Total</span><span>${brl(P.totalOS(o))}</span></div>
+    </div>
+    <div class="card"><h3>Histórico</h3>${(o.hist || []).slice().reverse().map(h => `<div class="row"><span>${new Date(h.q).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span><span>${esc(h.t)}</span></div>`).join('')}</div>
+    <div class="btns"><button class="btn sec" data-go="#atendimento/${o.id}">Editar OS</button><button class="btn bad" data-a="del">Excluir OS</button></div>`;
+  const reg = async (t, patch) => { Object.assign(o, patch); (o.hist = o.hist || []).push({ q: agora(), t }); await salvar(); render(); };
+  const pdfOrc = () => P.orcamento(o, S.cfg, LOGO);
+  const acoes = {
+    'pdf-os': () => abrirArquivo(P.ordemServico(o, S.cfg, LOGO), nomeArq('OS', o.num, c.nome)),
+    'pdf-ck': () => abrirArquivo(P.checklist(o, S.cfg, LOGO), nomeArq('Checklist', o.num, c.nome)),
+    'pdf-orc': () => abrirArquivo(pdfOrc(), nomeArq('Orcamento', o.num, c.nome)),
+    'orc-wa': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('wa', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por WhatsApp', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
+    'orc-mail': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('email', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por e-mail', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
+    aprovar: () => reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje() }),
+    recusar: () => { if (confirm('Marcar o orçamento como recusado?')) reg('Cliente recusou o orçamento', { status: 'recusada' }); },
+    reabrir: () => reg('OS reaberta', { status: o.orcData ? 'orcamento' : 'aberta' }),
+    del: async () => { if (!confirm(`Excluir a OS ${num(o.num)} de ${c.nome}? Isso não tem volta.`)) return; S.os = S.os.filter(x => x !== o); await salvar(); toast('OS excluída.'); ir('#os'); }
+  };
+  main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
+};
+
+// ----- Vendas -----
+telas.venda_form = id => {
+  const nova = id === 'nova', v = nova ? { data: hoje(), origem: ORIGENS[0], itens: [{ cat: 'Tinta', desc: '', qtd: 1, valor: null }], pagamento: 'Pix' } : S.vendas.find(x => x.id === id);
+  if (!v) return ir('#vendas');
+  const linha = (i = {}) => `<div class="it-row"><select name="i_cat" aria-label="Tipo">${CATS.map(c => `<option ${c === i.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><input name="i_desc" placeholder="Descrição (ex.: Kit tinta 4 cores L3250)" value="${esc(i.desc)}"><input name="i_qtd" type="number" min="1" inputmode="numeric" value="${esc(i.qtd || 1)}" aria-label="Quantidade"><input name="i_val" class="money" inputmode="decimal" placeholder="Valor un." value="${esc(mIn(i.valor))}"><button type="button" class="del" aria-label="Remover">×</button></div>`;
+  main().innerHTML = `<h2>${nova ? 'Nova venda' : 'Editar venda ' + num(v.num)}</h2>
+  <form id="fv" autocomplete="off">
+    <div class="card"><div class="grid g3"><label class="f">Data<input type="date" name="data" value="${esc(v.data)}"></label><label class="f">Como chegou<select name="origem">${ORIGENS.map(x => `<option ${x === v.origem ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">Pagamento<select name="pagamento">${PAGTOS.map(x => `<option ${x === v.pagamento ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div></div>
+    <div class="card"><h3>Cliente</h3>${clienteCampos(v.cliente)}</div>
+    <div class="card"><h3>Itens vendidos</h3><div id="itens">${v.itens.map(linha).join('')}</div><button type="button" class="btn sec" id="addIt">+ Item</button></div>
+    <details class="card" ${v.equip && (v.equip.modelo || v.equip.serie) ? 'open' : ''}><summary><h3 style="margin:0">Impressora vendida (marca, modelo e série) ▾</h3></summary><div style="margin-top:10px">${equipCampos(v.equip)}</div></details>
+    <div class="card"><label class="f">Observações<textarea name="obs">${esc(v.obs)}</textarea></label></div>
+    <div class="tot"><span>Total</span><span id="tot">R$ 0,00</span></div>
+    <div class="sticky-save"><button class="btn big" type="submit">${nova ? 'Salvar venda' : 'Salvar alterações'}</button></div>
+  </form>`;
+  const f = $('#fv'), box = $('#itens');
+  ligarCliente(f); ligarEquip(f); moneyBlur(f);
+  $('#addIt').onclick = () => { box.insertAdjacentHTML('beforeend', linha({ cat: 'Tinta', qtd: 1 })); moneyBlur(box.lastElementChild); };
+  box.onclick = e => { if (e.target.classList.contains('del') && box.children.length > 1) { e.target.parentElement.remove(); calc(); } };
+  const ler = () => {
+    const fd = new FormData(f), cat = fd.getAll('i_cat'), de = fd.getAll('i_desc'), q = fd.getAll('i_qtd'), va = fd.getAll('i_val');
+    return { data: fd.get('data') || hoje(), origem: fd.get('origem'), pagamento: fd.get('pagamento'), cliente: lerCliente(f), equip: lerEquip(f), obs: fd.get('obs').trim(),
+      itens: cat.map((c, i) => ({ cat: c, desc: de[i].trim(), qtd: Math.max(1, parseInt(q[i]) || 1), valor: money(va[i]) })).filter(i => i.desc || i.valor) };
+  };
+  const calc = () => { $('#tot').textContent = brl(totalVenda(ler())); };
+  f.addEventListener('input', calc); calc();
+  f.onsubmit = async e => {
+    e.preventDefault(); const d = ler();
+    if (!d.cliente.nome) { toast('Coloque o nome do cliente.'); f.c_nome.focus(); return; }
+    if (!d.itens.length) { toast('Coloque pelo menos um item.'); return; }
+    let alvo;
+    if (nova) { S.seq.venda++; alvo = { id: uid(), num: S.seq.venda, criado: agora(), ...d }; S.vendas.push(alvo); } else alvo = Object.assign(v, d);
+    await salvar(); toast('Venda salva.'); ir('#venda/' + alvo.id);
+  };
+};
+telas.venda_det = id => {
+  const v = S.vendas.find(x => x.id === id); if (!v) return ir('#vendas');
+  const rec = v.reciboId && S.recibos.find(r => r.id === v.reciboId), c = v.cliente || {};
+  main().innerHTML = `<h2>Venda ${num(v.num)}</h2>
+    <div class="card">${rec ? `<h3>Recibo feito</h3><p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<h3>Próximo passo: recibo</h3><p class="muted">O cliente assina na tela e você já envia por WhatsApp ou e-mail.</p><button class="btn big ok" data-go="#recibo-novo/venda/${v.id}">Fazer recibo</button>`}</div>
+    <div class="card"><h3>Cliente</h3><div class="row"><span>Nome</span><span><a href="#cliente/${encodeURIComponent(chaveCli(c))}">${esc(c.nome)}</a></span></div>${c.tel ? `<div class="row"><span>Telefone</span><span>${esc(c.tel)}</span></div>` : ''}</div>
+    <div class="card"><h3>Itens</h3>${v.itens.map(i => `<div class="row"><span>${esc(i.qtd)}× ${esc(i.desc || i.cat)} <small>(${esc(i.cat)})</small></span><span>${brl((i.valor || 0) * i.qtd)}</span></div>`).join('')}
+      ${v.equip && (v.equip.modelo || v.equip.serie) ? `<div class="row"><span>Impressora</span><span>${esc(equipTxt(v.equip))}${v.equip.serie ? ' · série ' + esc(v.equip.serie) : ''}</span></div>` : ''}
+      <div class="row"><span>Pagamento</span><span>${esc(v.pagamento)}</span></div><div class="row"><span>Data</span><span>${dBR(v.data)}</span></div>
+      <div class="tot" style="margin-top:10px"><span>Total</span><span>${brl(totalVenda(v))}</span></div></div>
+    <div class="btns"><button class="btn sec" data-go="#venda/${v.id}/editar">Editar venda</button><button class="btn bad" data-a="del">Excluir venda</button></div>`;
+  main().onclick = async ev => {
+    const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go);
+    if (b.dataset.a === 'del' && confirm(`Excluir a venda ${num(v.num)}?`)) { S.vendas = S.vendas.filter(x => x !== v); await salvar(); ir('#vendas'); }
+  };
+};
+
+// ----- Recibo: assinatura na hora e envio -----
+telas.recibo_novo = (tipo, id) => {
+  const ori = tipo === 'venda' ? S.vendas.find(x => x.id === id) : S.os.find(x => x.id === id);
+  if (!ori) return ir('#recibos');
+  let itens, total, ref, garantia, equip;
+  if (tipo === 'venda') {
+    itens = ori.itens.map(i => ({ desc: i.desc || i.cat, sub: i.cat, qtd: i.qtd, valor: i.valor })); total = totalVenda(ori); ref = `Venda nº ${num(ori.num)}`; garantia = S.cfg.garantiaVenda || ''; equip = ori.equip || {};
+  } else {
+    itens = P.servicos(ori).map(s => ({ desc: s.servico, qtd: 1, valor: s.valor }));
+    if (ori.modo === 'visita' && ori.deslocamento) itens.push({ desc: 'Deslocamento (visita no local)', qtd: 1, valor: ori.deslocamento });
+    if (ori.pecas) itens.push({ desc: 'Peças', qtd: 1, valor: ori.pecas });
+    total = P.totalOS(ori); ref = `OS nº ${num(ori.num)}`; garantia = S.cfg.garantia || ''; equip = ori.equip || {};
+  }
+  const c = ori.cliente || {};
+  main().innerHTML = `<h2>Recibo · ${esc(ref)}</h2>
+  <form id="fr">
+    <div class="card"><h3>${esc(c.nome)}</h3><p class="muted" style="margin-top:-6px">${esc(equipTxt(equip))}${equip.serie ? ' · série ' + esc(equip.serie) : ''}</p>
+      ${itens.map(i => `<div class="row"><span>${esc(i.qtd > 1 ? i.qtd + '× ' : '')}${esc(i.desc)}</span><span>${i.valor ? brl(i.valor * (i.qtd || 1)) : '-'}</span></div>`).join('')}
+      <div class="grid g3" style="margin-top:12px">
+        <label class="f">Valor recebido (R$)<input name="total" class="money" inputmode="decimal" value="${esc(mIn(total))}" required></label>
+        <label class="f">Forma de pagamento<select name="pagamento">${PAGTOS.map(x => `<option ${x === (ori.pagamento || 'Pix') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+        <label class="f">Garantia<input name="garantia" value="${esc(garantia)}"></label>
+      </div>
+      <label class="f" style="margin-top:12px">Observação no recibo (opcional)<input name="descricao" placeholder="Ex.: Pago 50% de entrada"></label>
+    </div>
+    <div class="card"><h3>Assinatura do cliente</h3>
+      <div class="tog" style="margin-bottom:12px"><label><input type="radio" name="pres" value="sim" checked>Cliente está aqui: assinar agora</label><label><input type="radio" name="pres" value="nao">Sem assinatura (atendimento à distância)</label></div>
+      <div id="padBox">${padHTML('pad', 'O cliente assina aqui com o dedo')}<div class="btns" style="margin-top:10px"><button type="button" class="btn sec" id="limpar">Limpar assinatura</button></div></div>
+    </div>
+    <button class="btn big ok" type="submit" id="gerar">Assinar e gerar recibo</button>
+  </form>`;
+  const f = $('#fr'); moneyBlur(f);
+  const pad = assinaturaPad($('#pad'));
+  $('#limpar').onclick = () => pad.limpar();
+  f.addEventListener('change', () => { const sim = f.pres.value === 'sim'; $('#padBox').hidden = !sim; $('#gerar').textContent = sim ? 'Assinar e gerar recibo' : 'Gerar recibo'; });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const sim = f.pres.value === 'sim';
+    if (sim && pad.vazio()) { toast('Falta a assinatura do cliente.'); return; }
+    S.seq.recibo++;
+    const r = { id: uid(), num: S.seq.recibo, data: hoje(), criado: agora(), tipo: tipo === 'venda' ? 'venda' : 'servico', refId: ori.id, ref, cliente: { ...c }, equip: { ...equip }, itens,
+      total: money(f.total.value) || 0, pagamento: f.pagamento.value, garantia: f.garantia.value.trim(), descricao: f.descricao.value.trim(),
+      assinatura: sim ? pad.png() : null, assinadoEm: sim ? agora() : null };
+    S.recibos.push(r); ori.reciboId = r.id;
+    if (tipo !== 'venda') { ori.status = 'concluida'; ori.concluidoEm = hoje(); (ori.hist = ori.hist || []).push({ q: agora(), t: `Serviço concluído · recibo ${num(r.num)}${sim ? ' assinado pelo cliente' : ''}` }); }
+    await salvar(); ir(`#recibo/${r.id}/novo`);
+  };
+};
+const msgRec = r => `Olá, ${primeiro(r.cliente.nome)}! Segue o seu recibo nº ${num(r.num)} da ${S.cfg.nome || 'Bulk Ink Express'}${r.total ? `, no valor de ${brl(r.total)}` : ''}.${r.garantia ? ` Garantia: ${r.garantia}.` : ''}\n\nObrigado pela confiança!`;
+telas.recibo_det = (id, novo) => {
+  const r = S.recibos.find(x => x.id === id); if (!r) return ir('#recibos');
+  const c = r.cliente || {}, pdf = () => P.recibo(r, S.cfg, LOGO), arq = nomeArq('Recibo', r.num, c.nome);
+  main().innerHTML = `<h2>Recibo ${num(r.num)}</h2>
+    ${novo ? `<div class="done"><b>✓ Recibo ${r.assinatura ? 'assinado' : 'gerado'}!</b>Agora envie o PDF para ${esc(primeiro(c.nome))}:</div>` : ''}
+    <div class="btns" style="margin-bottom:14px"><button class="btn wa big" data-a="wa">${ICO.wa}Enviar por WhatsApp</button><button class="btn mail big" data-a="mail">${ICO.mail}Enviar por e-mail</button></div>
+    <button class="btn sec" data-a="ver" style="width:100%;margin-bottom:14px">${ICO.doc}Ver o PDF</button>
+    <div class="card"><h3>${esc(c.nome)}</h3>
+      <div class="row"><span>Referente a</span><span>${esc(r.ref)}</span></div><div class="row"><span>Data</span><span>${dBR(r.data)}</span></div>
+      <div class="row"><span>Pagamento</span><span>${esc(r.pagamento)}</span></div>${r.garantia ? `<div class="row"><span>Garantia</span><span>${esc(r.garantia)}</span></div>` : ''}
+      <div class="tot" style="margin-top:10px"><span>Valor</span><span>${brl(r.total)}</span></div>
+      ${r.assinatura ? `<p class="muted">Assinatura do cliente:</p><img class="sig-prev" src="${r.assinatura}" alt="Assinatura do cliente">` : '<p class="muted">Sem assinatura do cliente.</p>'}
+    </div>
+    <div class="btns">${r.tipo === 'venda' ? `<button class="btn sec" data-go="#venda/${r.refId}">Ver venda</button>` : `<button class="btn sec" data-go="#os/${r.refId}">Ver OS</button>`}<button class="btn bad" data-a="del">Excluir recibo</button></div>`;
+  main().onclick = async ev => {
+    const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go);
+    const a = b.dataset.a;
+    if (a === 'ver') abrirArquivo(pdf(), arq);
+    if (a === 'wa' || a === 'mail') { if (await enviar(a === 'wa' ? 'wa' : 'email', pdf(), arq, c, msgRec(r))) { r.enviado = r.enviado || []; r.enviado.push({ q: agora(), via: a }); await salvar(); } }
+    if (a === 'del' && confirm(`Excluir o recibo ${num(r.num)}?`)) {
+      S.recibos = S.recibos.filter(x => x !== r);
+      const ori = r.tipo === 'venda' ? S.vendas.find(x => x.id === r.refId) : S.os.find(x => x.id === r.refId);
+      if (ori && ori.reciboId === r.id) { delete ori.reciboId; if (r.tipo !== 'venda') ori.status = 'aprovada'; }
+      await salvar(); ir('#recibos');
+    }
+  };
+};
+
+
+// ----- Histórico: busca manutenções e vendas antigas por série, nome, CPF/CNPJ ou telefone -----
+function buscaHist(q) {
+  q = q.trim(); const ql = q.toLowerCase(), qd = digitos(q), qs = q.toUpperCase().replace(/\s/g, '');
+  if (q.length < 2) return '';
+  const bate = (c = {}, e = {}) => (c.nome || '').toLowerCase().includes(ql) || (qd.length >= 3 && (digitos(c.doc).includes(qd) || digitos(c.tel).includes(qd))) ||
+    (qs.length >= 3 && (e.serie || '').toUpperCase().replace(/\s/g, '').includes(qs)) || (ql.length >= 3 && (e.modelo || '').toLowerCase().includes(ql));
+  const os = porData(S.os.filter(o => bate(o.cliente, o.equip))), vs = porData(S.vendas.filter(v => bate(v.cliente, v.equip)));
+  if (!os.length && !vs.length) return '<p class="empty">Nada encontrado. Tente só uma parte do nome, do CPF ou da série.</p>';
+  const card = o => {
+    const sv = P.servicos(o);
+    return `<a class="item" href="#os/${o.id}" style="align-items:flex-start"><div class="m"><b>${dBR(o.data)} · OS ${num(o.num)} · ${esc(o.cliente?.nome || '')}</b>
+      <span>${esc(equipTxt(o.equip))}${o.equip?.serie ? ' · série ' + esc(o.equip.serie) : ''}</span>
+      <span style="white-space:normal;color:#1a1a1a;margin-top:4px">${sv.length ? sv.map(x => '• ' + esc(x.servico)).join('<br>') : esc(o.defeito || 'Sem serviço marcado')}</span>${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`;
+  };
+  return `${os.length ? `<h3 style="margin-top:6px">Manutenções (${os.length})</h3><div class="list">${os.map(card).join('')}</div>` : ''}
+    ${vs.length ? `<h3 style="margin-top:18px">Vendas (${vs.length})</h3><div class="list">${vs.map(v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>${dBR(v.data)} · Venda ${num(v.num)} · ${esc(v.cliente?.nome || '')}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))}${v.equip?.serie ? ' · série ' + esc(v.equip.serie) : ''}</span></div><div class="r">${brl(totalVenda(v))}</div></a>`).join('')}</div>` : ''}`;
+}
+telas.historico = q0 => {
+  main().innerHTML = `<h2>Histórico</h2><p class="muted" style="margin-top:-8px">Busque manutenções e vendas antigas pelo <b>número de série</b> da impressora, <b>nome</b> do cliente, <b>CPF/CNPJ</b> ou telefone.</p>
+    <label class="f" style="margin:12px 0"><input id="hq" type="search" placeholder="Série, nome, CPF ou telefone" autocomplete="off" value="${esc(q0 || '')}"></label><div id="hres"></div>`;
+  const i = $('#hq'), go = () => { $('#hres').innerHTML = buscaHist(i.value) || '<p class="muted">Digite pelo menos 2 letras ou números.</p>'; history.replaceState(null, '', '#historico/' + encodeURIComponent(i.value)); };
+  i.oninput = go; go(); if (!q0) i.focus();
+};
+
+telas.cliente = k => {
+  const c = clientes().find(x => x.k === k); if (!c) return ir('#inicio');
+  const os = porData(S.os.filter(o => chaveCli(o.cliente) === k)), vs = porData(S.vendas.filter(v => chaveCli(v.cliente) === k));
+  const total = S.recibos.filter(r => chaveCli(r.cliente) === k).reduce((s, r) => s + (Number(r.total) || 0), 0);
+  main().innerHTML = `<h2>${esc(c.nome)}</h2>
+    <div class="card">${c.tel ? `<div class="row"><span>WhatsApp</span><span><a href="${esc(waLink(c.tel, `Olá, ${primeiro(c.nome)}! Aqui é da Bulk Ink Express.`))}" target="_blank" rel="noopener">${esc(c.tel)}</a></span></div>` : ''}
+      ${c.email ? `<div class="row"><span>E-mail</span><span>${esc(c.email)}</span></div>` : ''}${c.endereco ? `<div class="row"><span>Endereço</span><span>${esc(c.endereco)}</span></div>` : ''}
+      <div class="row"><span>Total já pago</span><span>${brl(total)}</span></div></div>
+    <h3>Manutenções (${os.length})</h3><div class="list">${os.map(itemOS).join('') || '<p class="muted">Nenhuma.</p>'}</div>
+    <h3 style="margin-top:18px">Compras (${vs.length})</h3><div class="list">${vs.map(v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>Venda ${num(v.num)}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))} · ${dBR(v.data)}</span></div><div class="r">${brl(totalVenda(v))}</div></a>`).join('') || '<p class="muted">Nenhuma.</p>'}</div>`;
+};
+
+telas.ajustes = sub => {
+  const c = S.cfg;
+  const campo = (k, rot, extra = '') => `<label class="f">${rot}<input name="${k}" value="${esc(c[k])}" ${extra}></label>`;
+  main().innerHTML = `<h2>Ajustes</h2>
+  <form id="fc" class="card"><h3>Dados da empresa</h3><p class="muted" style="margin-top:-6px">Saem no topo e nas assinaturas de todos os PDFs. Campo vazio não aparece.</p>
+    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('garantia', 'Garantia de serviço')}${campo('garantiaVenda', 'Garantia de venda')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
+    <button class="btn" style="margin-top:14px" type="submit">Salvar dados</button></form>
+  <div class="card"><h3>Assinatura da empresa</h3><p class="muted" style="margin-top:-6px">Faça uma vez. Ela entra sozinha no orçamento, na OS, no checklist e no recibo.</p>
+    ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
+    ${padHTML('padE', c.assinatura ? 'Assine de novo para trocar' : 'Assine aqui com o dedo ou a caneta')}
+    <div class="btns" style="margin-top:10px"><button class="btn sec" id="limparE">Limpar</button><button class="btn" id="salvarE">Salvar assinatura</button></div></div>
+  <div class="card" id="backup"><h3>Cópia de segurança</h3><p class="muted" style="margin-top:-6px">Os dados ficam guardados só neste aparelho. Salve uma cópia toda semana (no Drive ou mande para você no WhatsApp). Para passar tudo para outro aparelho, é só restaurar a cópia lá.</p>
+    <p class="muted">Agora: ${S.os.length} OS, ${S.vendas.length} vendas, ${S.recibos.length} recibos. Última cópia: ${S.backup ? new Date(S.backup).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca'}.</p>
+    <div class="btns"><button class="btn" id="bk">Salvar cópia de segurança</button><label class="btn sec">Restaurar uma cópia<input type="file" id="rs" accept=".json,application/json" hidden></label></div></div>
+  <p class="muted" style="text-align:center">App de Manutenção · versão 1</p>`;
+  const f = $('#fc');
+  f.onsubmit = async e => { e.preventDefault(); const fd = new FormData(f); for (const [k, v] of fd) S.cfg[k] = k === 'validade' ? (parseInt(v) || 7) : String(v).trim(); await salvar(); toast('Dados da empresa salvos.'); };
+  const pad = assinaturaPad($('#padE'));
+  $('#limparE').onclick = () => pad.limpar();
+  $('#salvarE').onclick = async () => { if (pad.vazio()) return toast('Assine no quadro primeiro.'); S.cfg.assinatura = pad.png(); await salvar(); toast('Assinatura da empresa salva.'); render(); };
+  $('#bk').onclick = async () => {
+    const blob = new Blob([JSON.stringify(S)], { type: 'application/json' }), nome = `bulk-ink-gestao-copia-${hoje()}.json`;
+    const file = new File([blob], nome, { type: 'application/json' });
+    let ok = false;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: nome }); ok = true; } catch (e) { if (e.name === 'AbortError') return; } }
+    if (!ok) abrirArquivo(blob, nome, true);
+    S.backup = agora(); await salvar(); toast('Cópia de segurança feita.'); render();
+  };
+  $('#rs').onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const d = JSON.parse(await file.text());
+      if (!d || !Array.isArray(d.os) || !d.cfg) throw new Error('arquivo');
+      if (!confirm(`Restaurar a cópia com ${d.os.length} OS, ${(d.vendas || []).length} vendas e ${(d.recibos || []).length} recibos? Os dados atuais deste aparelho serão trocados por ela.`)) return;
+      S = Object.assign(PADRAO(), d); await salvar(); toast('Cópia restaurada.'); ir('#inicio');
+    } catch (err) { toast('Esse arquivo não é uma cópia do app.'); }
+  };
+  if (sub === 'backup') setTimeout(() => $('#backup').scrollIntoView({ behavior: 'smooth' }), 50);
+};
+
+const ICO = {
+  wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .3-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.2-1.6-1.2-3s.8-2.2 1-2.5c.3-.3.6-.4.8-.4h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.6 2.1 1.1 1 2.1 1.3 2.4 1.4.3.2.5.1.6-.1l.9-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.3.1.2.1.7-.1 1.3Z"/></svg>',
+  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></svg>'
+};
+
+// ===== Navegação =====
+function render() {
+  const [v, a, b] = (location.hash.slice(1) || 'inicio').split('/').map(decodeURIComponent);
+  main().onclick = null; window.scrollTo(0, 0);
+  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico' }[v] || (v === 'inicio' ? 'inicio' : '');
+  $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.n === navSel));
+  if (v === 'os' && a) return telas.os_det(a);
+  if (v === 'atendimento') return telas.atendimento(a || 'novo', b);
+  if (v === 'venda') return a === 'nova' ? telas.venda_form('nova') : b === 'editar' ? telas.venda_form(a) : telas.venda_det(a);
+  if (v === 'recibo-novo') return telas.recibo_novo(a, b);
+  if (v === 'recibo' && a) return telas.recibo_det(a, b === 'novo');
+  if (v === 'cliente') return telas.cliente(a);
+  if (v === 'historico') return telas.historico(a);
+  if (v === 'ajustes') return telas.ajustes(a);
+  (telas[v] || telas.inicio)();
+}
+window.addEventListener('hashchange', render);
+
+(async () => {
+  await Promise.all([carregar(), carregarLogo()]);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+})();
+window.BIE_APP = { get S() { return S; } };
+})();

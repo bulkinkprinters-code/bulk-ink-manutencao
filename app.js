@@ -1012,7 +1012,7 @@ telas.ajustes = sub => {
     ${padHTML('padE', c.assinatura ? 'Assine de novo para trocar' : 'Assine aqui com o dedo ou a caneta')}
     <div class="btns" style="margin-top:10px"><button class="btn sec" id="limparE">Limpar</button><button class="btn" id="salvarE">Salvar assinatura</button></div></div>
   <form class="card" id="fs"><h3>Sistema geral (Planilha Google)</h3><p class="muted" style="margin-top:-6px">Liga o app à planilha no seu Google Drive: os dados vão para lá sozinhos e o celular e o tablet ficam iguais. Os pedidos do site também chegam por ela.</p>
-    <div class="grid g2"><label class="f">Endereço do script (termina em /exec)<input name="url" inputmode="url" value="${esc(S.cfg.sync?.url)}" placeholder="https://script.google.com/macros/s/.../exec"></label><label class="f">Chave do app<input name="chave" value="${esc(S.cfg.sync?.chave)}" autocapitalize="characters"></label></div>
+    <div class="grid g2"><label class="f">Endereço do script (termina em /exec)<input name="url" inputmode="url" value="${esc(S.cfg.sync?.url || URL_PLANILHA)}" placeholder="https://script.google.com/macros/s/.../exec"></label><label class="f">Chave do app<input name="chave" value="${esc(S.cfg.sync?.chave)}" autocapitalize="characters"></label></div>
     <p class="muted">${syncOn() ? (S.cfg.sync.erro ? `<span style="color:var(--bad)">Último envio falhou: ${esc(S.cfg.sync.erro)}</span>` : `✓ Ligado. Último envio: ${S.cfg.sync.ultimo ? new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'ainda não'}.`) : 'Ainda não ligado.'}</p>
     <div class="btns"><button class="btn" type="submit">Salvar e enviar agora</button>${syncOn() ? '<button class="btn sec" type="button" id="desligar">Desligar</button>' : ''}</div></form>
   <form class="card" id="fg"><h3>Prazos de garantia</h3><p class="muted" style="margin-top:-6px">Já vêm pelo Código de Defesa do Consumidor: 90 dias para serviço, impressora (nova ou seminova) e peça, e 30 dias para tinta. Pode aumentar, mas não diminuir. Na impressora nova, a garantia do fabricante soma-se aos 90 dias.</p>
@@ -1138,6 +1138,7 @@ document.addEventListener('visibilitychange', () => {
 
 
 // ===== Sistema Geral: envia e recebe dados da Planilha Google (Apps Script) =====
+const URL_PLANILHA = 'https://script.google.com/macros/s/AKfycbxfkY0NWDiqIw0VkSKVh3TpUUDRrQUFwDk-rrzGe4T-P2kuL0JnxR7p6ueZ_bKktQvktQ/exec';
 const ESTOQUE_CATS = ['Impressora nova', 'Impressora seminova', 'Tinta', 'Peça'];
 const hashTxt = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
 const hashRec = r => { const { atualizado, ...resto } = r; return hashTxt(JSON.stringify(resto)); };

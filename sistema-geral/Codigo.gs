@@ -15,9 +15,10 @@ const ABAS = {
   OS: ['id', 'num', 'data', 'status', 'origem', 'modo', 'cliente', 'telefone', 'cpf_cnpj', 'endereco', 'impressora', 'marca', 'modelo', 'serie', 'defeito', 'servicos', 'deslocamento', 'pecas', 'total', 'orcamento_enviado', 'aprovado_em', 'concluido_em', 'recibo_num', 'garantia_ate', 'atualizado', 'json'],
   Vendas: ['id', 'num', 'data', 'origem', 'cliente', 'telefone', 'itens', 'total', 'pagamento', 'recibo_num', 'garantia_ate', 'atualizado', 'json'],
   Recibos: ['id', 'num', 'data', 'tipo', 'referente', 'cliente', 'telefone', 'total', 'pagamento', 'garantia_ate', 'assinado', 'atualizado', 'json'],
-  Estoque_Mov: ['id', 'data', 'tipo', 'categoria', 'descricao', 'qtd', 'valor_unit', 'origem', 'obs', 'atualizado'],
+  Estoque_Mov: ['id', 'data', 'tipo', 'categoria', 'descricao', 'qtd', 'valor_unit', 'origem', 'obs', 'atualizado', 'marca', 'modelo', 'cor'],
   Pedidos_Site: ['id', 'recebido', 'nome', 'telefone', 'bairro', 'marca', 'modelo', 'problema', 'detalhes', 'periodo', 'atendimento', 'status'],
   Metas: ['mes', 'indicador', 'meta'],
+  Avaliacoes: ['id', 'recebido', 'recibo_id', 'referente', 'cliente', 'nota', 'comentario', 'origem'],
   Apagados: ['id', 'tipo', 'quando']
 };
 const COM_JSON = ['OS', 'Vendas', 'Recibos'];
@@ -55,11 +56,13 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d.acao === 'pedido_site') return saida(novoPedido(d.pedido || {}));
+    if (d.acao === 'avaliacao') return saida(novaAvaliacao(d.avaliacao || {}));
     if (d.chave !== chave()) return saida({ ok: false, erro: 'chave' });
     if (d.acao === 'sync') {
       ['OS', 'Vendas', 'Recibos', 'Estoque_Mov'].forEach(aba => { if (d[aba] && d[aba].length) gravar(aba, d[aba]); });
       if (d.Apagados && d.Apagados.length) apagar(d.Apagados);
       if (d.Metas) gravarMetas(d.Metas);
+      if (d.Avaliacoes && d.Avaliacoes.length) gravar('Avaliacoes', d.Avaliacoes);
       if (d.Pedidos && d.Pedidos.length) gravar('Pedidos_Site', d.Pedidos, true);
     }
     return saida({ ok: true, dados: tudo() });
@@ -113,6 +116,15 @@ function novoPedido(p) {
   const id = 'site-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
   gravar('Pedidos_Site', [{ id, recebido: new Date().toISOString(), nome: corta(p.nome), telefone: corta(p.telefone), bairro: corta(p.bairro), marca: corta(p.marca), modelo: corta(p.modelo), problema: corta(p.problema), detalhes: corta(p.detalhes), periodo: corta(p.periodo), atendimento: corta(p.atendimento), status: 'novo' }]);
   return { ok: true, id };
+}
+
+// Avaliação do cliente (página avaliar.html). Uma por recibo: responder de novo substitui.
+function novaAvaliacao(a) {
+  const corta = (v, n) => String(v || '').slice(0, n || 200);
+  const nota = parseInt(a.nota, 10), rid = corta(a.recibo_id, 60).replace(/[^\w-]/g, '');
+  if (!(nota >= 1 && nota <= 5) || !rid) return { ok: false, erro: 'dados' };
+  gravar('Avaliacoes', [{ id: 'av-' + rid, recebido: new Date().toISOString(), recibo_id: rid, referente: corta(a.referente), cliente: corta(a.cliente, 80), nota: nota, comentario: corta(a.comentario, 600), origem: 'link' }]);
+  return { ok: true };
 }
 
 function linhas(aba) {

@@ -80,7 +80,7 @@ const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce(
 const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
 const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
 
-const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
+const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
 let S = PADRAO();
 async function carregar() {
   try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}); }
@@ -570,6 +570,19 @@ telas.recibo_novo = (tipo, id) => {
   };
 };
 const msgRec = r => `Olá, ${primeiro(r.cliente.nome)}! Segue o seu recibo nº ${num(r.num)} da ${S.cfg.nome || 'Bulk Ink Express'}${r.total ? `, no valor de ${brl(r.total)}` : ''}.${garAte(r) ? ` Garantia até ${dBR(garAte(r))} (detalhes no recibo).` : (r.garantia ? ` Garantia: ${r.garantia}.` : '')}\n\nObrigado pela confiança!`;
+// ----- Avaliação do cliente -----
+const estrelas = n => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n));
+const avalDe = r => (S.avaliacoes || []).find(a => a.recibo_id === r.id);
+function linkAval(r) {
+  const u = new URL('avaliar.html', location.href.split('#')[0]);
+  u.searchParams.set('r', r.id); u.searchParams.set('n', primeiro(r.cliente?.nome || '')); u.searchParams.set('ref', r.ref || '');
+  u.searchParams.set('w', digitos(S.cfg.tel)); if (syncOn()) u.searchParams.set('s', S.cfg.sync.url); if (S.cfg.googleAval) u.searchParams.set('g', S.cfg.googleAval);
+  return u.toString();
+}
+const msgAval = r => `Olá, ${primeiro(r.cliente?.nome || '')}! Obrigado por escolher a ${S.cfg.nome || 'Bulk Ink Express'}. Pode avaliar o nosso atendimento? Leva 10 segundos:\n${linkAval(r)}`;
+const cartaoAval = r => { const a = avalDe(r); return `<div class="card"><h3>Avaliação do cliente</h3>${a ? `<p style="margin:0"><span class="stars">${estrelas(a.nota)}</span> <b>${a.nota} de 5</b></p>${a.comentario ? `<p style="margin:6px 0 0">"${esc(a.comentario)}"</p>` : ''}<p class="muted" style="margin-bottom:0">Recebida em ${dBR(String(a.recebido).slice(0, 10))}.</p>` :
+  `<p class="muted" style="margin-top:-6px">${r.avalPedida ? `Pedido enviado em ${dBR(r.avalPedida)}. ${syncOn() ? 'A resposta aparece aqui sozinha.' : 'A resposta chega no seu WhatsApp; lance a nota aqui.'}` : 'Mande um link rápido para o cliente dar uma nota de 1 a 5 estrelas.'}</p>
+  <div class="btns"><button class="btn wa" data-a="aval">${ICO.wa}${r.avalPedida ? 'Pedir de novo' : 'Pedir avaliação'}</button><button class="btn sec" data-a="avalm">Lançar nota recebida</button></div>`}</div>`; };
 telas.recibo_det = (id, novo) => {
   const r = S.recibos.find(x => x.id === id); if (!r) return ir('#recibos');
   const c = r.cliente || {}, pdf = () => P.recibo(r, S.cfg, LOGO), arq = nomeArq('Recibo', r.num, c.nome);
@@ -583,11 +596,20 @@ telas.recibo_det = (id, novo) => {
       <div class="tot" style="margin-top:10px"><span>Valor</span><span>${brl(r.total)}</span></div>
       ${r.assinatura ? `<p class="muted">Assinatura do cliente:</p><img class="sig-prev" src="${r.assinatura}" alt="Assinatura do cliente">` : '<p class="muted">Sem assinatura do cliente.</p>'}
     </div>
+    ${cartaoAval(r)}
     <div class="btns">${r.tipo === 'venda' ? `<button class="btn sec" data-go="#venda/${r.refId}">Ver venda</button>` : `<button class="btn sec" data-go="#os/${r.refId}">Ver OS</button>`}<button class="btn bad" data-a="del">Excluir recibo</button></div>`;
   main().onclick = async ev => {
     const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go);
     const a = b.dataset.a;
     if (a === 'ver') abrirArquivo(pdf(), arq);
+    if (a === 'aval') { window.open(waLink(c.tel, msgAval(r)), '_blank', 'noopener'); r.avalPedida = r.avalPedida || hoje(); await salvar(); return telas.recibo_det(id); }
+    if (a === 'avalm') {
+      const nota = parseInt(prompt(`Nota que ${primeiro(c.nome)} deu (1 a 5):`) || '', 10); if (!(nota >= 1 && nota <= 5)) return;
+      const com = prompt('Comentário do cliente (pode deixar vazio):') || '';
+      S.avaliacoes = (S.avaliacoes || []).filter(x => x.id !== 'av-' + r.id);
+      S.avaliacoes.push({ id: 'av-' + r.id, recebido: agora(), recibo_id: r.id, referente: r.ref, cliente: c.nome || '', nota, comentario: com.slice(0, 600), origem: 'lançada no app', _env: true });
+      await salvar(); toast('Avaliação registrada.'); return telas.recibo_det(id);
+    }
     if (a === 'wa' || a === 'mail') { if (await enviar(a === 'wa' ? 'wa' : 'email', pdf(), arq, c, msgRec(r))) { r.enviado = r.enviado || []; r.enviado.push({ q: agora(), via: a }); await salvar(); } }
     if (a === 'del' && confirm(`Excluir o recibo ${num(r.num)}?`)) {
       S.recibos = S.recibos.filter(x => x !== r); marcarApagado('recibo', r.id);
@@ -640,7 +662,21 @@ telas.cliente = k => {
 const MESN = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const nomeMes = m => { const [y, mm] = m.split('-').map(Number); return `${MESN[mm - 1]}/${String(y).slice(2)}`; };
 const mesAnt = (m, n) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 - n, 1)); return d.toISOString().slice(0, 7); };
-const barras = (linhas, fmt) => { const mx = Math.max(1, ...linhas.map(l => l[1])); return `<div class="bars">${linhas.map(([r, v, dest]) => `<div class="bar"><span>${esc(r)}</span><div><i style="width:${Math.round(v / mx * 100)}%;${dest ? 'background:var(--mg)' : ''}"></i></div><b>${fmt(v)}</b></div>`).join('')}</div>`; };
+const CATCOR = { 'Impressora nova': '#0077c8', 'Tinta': '#EC008C', 'Peça': '#e07b00', 'Impressora seminova': '#7a4fd6', servico: '#0077c8', venda: '#EC008C' };
+const EST_MIN = { 'Impressora nova': 1, 'Impressora seminova': 1, 'Tinta': 3, 'Peça': 2 };
+const descNovo = f => { const cat = f.cat.value, marca = f.marca.value.trim(), modelo = f.modelo.value.trim(), cor = cat === 'Tinta' ? f.cor.value : '', compl = f.compl.value.trim(); return { categoria: cat, marca, modelo, cor, descricao: [marca, modelo, cor, compl].filter(Boolean).join(' ') }; };
+function cardSatisf(mes) {
+  const av = (S.avaliacoes || []).filter(a => String(a.recebido || '').slice(0, 7) === mes && a.nota >= 1);
+  const pedidos = S.recibos.filter(r => (r.avalPedida || '').startsWith(mes)).length;
+  const media = av.length ? av.reduce((s, a) => s + a.nota, 0) / av.length : 0, sat = av.filter(a => a.nota >= 4).length;
+  const dist = [5, 4, 3, 2, 1].map(n => [`${n} ★`, av.filter(a => a.nota === n).length, n <= 2]);
+  const coms = [...av].filter(a => a.comentario).sort((a, b) => String(b.recebido).localeCompare(String(a.recebido))).slice(0, 3);
+  return `<div class="card"><h3>Satisfação dos clientes</h3>${av.length ? `<div class="satis"><div><b>${media.toFixed(1).replace('.', ',')}</b><span class="stars">${estrelas(media)}</span><small>nota média (${av.length})</small></div>
+    <div><b>${Math.round(sat / av.length * 100)}%</b><small>satisfeitos (4 e 5 ★)</small></div>${pedidos ? `<div><b>${Math.min(100, Math.round(av.length / pedidos * 100))}%</b><small>responderam (${av.length} de ${pedidos})</small></div>` : ''}</div>
+    ${barras(dist, String)}${coms.length ? `<div class="coms">${coms.map(a => `<blockquote><span class="stars">${estrelas(a.nota)}</span> "${esc(a.comentario)}"<small>${esc([primeiro(a.cliente || ''), a.referente].filter(Boolean).join(' · '))}</small></blockquote>`).join('')}</div>` : ''}` :
+    `<p class="muted">${pedidos ? `${pedidos} pedido(s) de avaliação enviados neste mês. As notas aparecem aqui.` : 'Nenhuma avaliação neste mês. No recibo, toque em "Pedir avaliação" para mandar o link ao cliente.'}</p>`}</div>`;
+}
+const barras = (linhas, fmt) => { const mx = Math.max(1, ...linhas.map(l => l[1])); return `<div class="bars">${linhas.map(([r, v, dest]) => `<div class="bar" data-tip="${esc(r)}: ${esc(fmt(v))}"><span>${esc(r)}</span><div><i style="width:${Math.round(v / mx * 100)}%;${dest ? 'background:var(--mg)' : ''}"></i></div><b>${fmt(v)}</b></div>`).join('')}</div>`; };
 telas.negocio = () => {
   let mes = telas.negocio.mes || hoje().slice(0, 7);
   const draw = () => {
@@ -658,32 +694,75 @@ telas.negocio = () => {
     const svc = {}; S.os.filter(o => o.status === 'concluida' && (o.concluidoEm || o.data || '').startsWith(mes)).forEach(o => P.servicos(o).forEach(x => svc[x.servico] = (svc[x.servico] || 0) + 1));
     const est = saldoEstoque(), novos = (S.pedidos || []).filter(p => p.status === 'novo');
     const movs = [...(S.mov || []), ...movsDeVendas()].sort((a, b) => (b.data || '').localeCompare(a.data || '')).slice(0, 15);
+    const servMes = m => S.recibos.filter(r => r.tipo !== 'venda' && (r.data || '').startsWith(m)).reduce((a, r) => a + (Number(r.total) || 0), 0);
+    const ant = mesAnt(mes, 1), fatAnt = fatMes(ant);
+    const delta = (a, b) => b ? `<span class="dl ${a >= b ? 'up' : 'down'}">${a >= b ? '▲' : '▼'} ${Math.abs(Math.round((a - b) / b * 100))}% vs ${nomeMes(ant)}</span>` : '<span class="dl">sem mês anterior</span>';
+    const meses6 = [5, 4, 3, 2, 1, 0].map(n => mesAnt(mes, n)).map(m => { const sv = servMes(m), t = fatMes(m); return { m, sv, vd: t - sv, t, meta: Number(((S.metas || {})[m] || {}).faturamento) || 0 }; });
+    const mx6 = Math.max(1, ...meses6.map(x => Math.max(x.t, x.meta)));
+    const colunas = `<div class="cols">${meses6.map(x => `<div class="col${x.m === mes ? ' on' : ''}" data-tip="${esc(nomeMes(x.m))}: ${esc(brl(x.t))} · serviços ${esc(brl(x.sv))} · vendas ${esc(brl(x.vd))}${x.meta ? ' · meta ' + esc(brl(x.meta)) : ''}">
+        <b>${x.t ? esc(brl(x.t).replace('R$ ', '').replace(/,00$/, '')) : ''}</b>
+        <div class="stack" style="height:${Math.round(x.t / mx6 * 100)}%">${x.vd ? `<i style="flex:${x.vd};background:${CATCOR.venda}"></i>` : ''}${x.sv ? `<i style="flex:${x.sv};background:${CATCOR.servico}"></i>` : ''}</div>
+        ${x.meta ? `<em style="bottom:calc(${Math.round(x.meta / mx6 * 100)}% * .82 + 22px)"></em>` : ''}<span>${esc(nomeMes(x.m))}</span></div>`).join('')}</div>
+      <div class="leg"><span><i style="background:${CATCOR.servico}"></i>Serviços</span><span><i style="background:${CATCOR.venda}"></i>Vendas</span><span><i class="ref"></i>Meta</span></div>`;
+    const st = [['aberta', 'Checklist feito'], ['orcamento', 'Aguardando aprovação'], ['aprovada', 'Em manutenção'], ['concluida', 'Concluídas no mês'], ['recusada', 'Recusadas no mês']].map(([k, r]) => [r, k === 'concluida' || k === 'recusada' ? osM.filter(o => o.status === k).length : S.os.filter(o => o.status === k).length]);
+    // Estoque por categoria
+    const custoMed = {}; (S.mov || []).filter(m => m.tipo === 'entrada' && m.valor_unit).forEach(m => { const k = m.categoria + '|' + String(m.descricao).trim().toLowerCase(); const c = custoMed[k] || { q: 0, v: 0 }; c.q += Number(m.qtd) || 0; c.v += (Number(m.qtd) || 0) * Number(m.valor_unit); custoMed[k] = c; });
+    const chaveEst = x => x.categoria + '|' + x.descricao.toLowerCase();
+    const minDe = x => Number((S.estMin || {})[chaveEst(x)] ?? EST_MIN[x.categoria] ?? 1);
+    const statusEst = x => x.saldo <= 0 ? ['sem', 'Sem estoque', '⨯'] : x.saldo <= minDe(x) ? ['baixo', 'Acabando', '!'] : ['ok', 'OK', '✓'];
+    const resumo = ESTOQUE_CATS.map(c => { const it = est.filter(x => x.categoria === c); const val = it.reduce((a, x) => { const cm = custoMed[chaveEst(x)]; return a + (cm && cm.q ? cm.v / cm.q * Math.max(0, x.saldo) : 0); }, 0); return { c, un: it.reduce((a, x) => a + Math.max(0, x.saldo), 0), itens: it.length, alerta: it.filter(x => statusEst(x)[0] !== 'ok').length, val }; });
+    const filtroC = telas.negocio.cat || 'todas';
+    const estC = est.filter(x => filtroC === 'todas' || x.categoria === filtroC);
+    const marcasC = [...new Set(estC.map(x => x.marca || 'Sem marca'))].sort((a, b) => (a === 'Sem marca') - (b === 'Sem marca') || a.localeCompare(b));
+    const filtroM = marcasC.includes(telas.negocio.marca) ? telas.negocio.marca : 'todas';
+    const estF = estC.filter(x => filtroM === 'todas' || (x.marca || 'Sem marca') === filtroM);
+    const nomeCurto = x => x.marca && x.descricao.toLowerCase().startsWith(x.marca.toLowerCase() + ' ') ? x.descricao.slice(x.marca.length + 1) : x.descricao;
+    const bolinha = c => CORHEX[c] ? `<i class="cdot" style="background:${CORHEX[c]}" aria-hidden="true"></i>` : '';
+    const alertas = est.filter(x => statusEst(x)[0] !== 'ok');
+    const blocoEst = ESTOQUE_CATS.filter(c => filtroC === 'todas' || c === filtroC).map(c => {
+      const it = estF.filter(x => x.categoria === c); if (!it.length) return '';
+      const mx = Math.max(1, ...it.map(x => Math.max(x.saldo, minDe(x) + 1)));
+      const linha = x => { const [k, rot, ic] = statusEst(x); return `<button type="button" class="eitem" data-emin="${esc(chaveEst(x))}" data-tip="${esc(x.descricao)}: saldo ${x.saldo} · entrou ${x.entradas}, saiu ${x.saidas} · mínimo ${minDe(x)}">
+        <span class="en">${bolinha(x.cor)}${esc(nomeCurto(x))}</span><span class="eb"><i style="width:${Math.max(0, Math.round(x.saldo / mx * 100))}%;background:${CATCOR[c]}"></i><em style="left:${Math.round(minDe(x) / mx * 100)}%"></em></span><b>${x.saldo}</b><span class="st st-${k}">${ic} ${rot}</span></button>`; };
+      const grupos = [...new Set(it.map(x => x.marca || 'Sem marca'))].sort((a, b) => (a === 'Sem marca') - (b === 'Sem marca') || a.localeCompare(b));
+      let porCor = '';
+      if (c === 'Tinta') { const pc = {}; it.forEach(x => { const k = x.cor || 'Sem cor'; pc[k] = (pc[k] || 0) + Math.max(0, x.saldo); }); porCor = `<div class="porcor">${Object.entries(pc).sort((a, b) => CORES_TINTA.indexOf(a[0]) - CORES_TINTA.indexOf(b[0])).map(([k, v]) => `<span>${bolinha(k)}${esc(k)} <b>${v}</b></span>`).join('')}</div>`; }
+      return `<div class="estcat"><h4><i style="background:${CATCOR[c]}"></i>${esc(c)}</h4>${porCor}${grupos.map(g => { const gi = it.filter(x => (x.marca || 'Sem marca') === g).sort((a, b) => a.saldo - b.saldo); return `<div class="emarca">${esc(g)} <small>${gi.reduce((a, x) => a + Math.max(0, x.saldo), 0)} un.</small></div>${gi.map(linha).join('')}`; }).join('')}</div>`;
+    }).join('');
     main().innerHTML = `<h2>Visão do negócio</h2>
       <div class="chips" style="align-items:center"><button data-m="-1" aria-label="Mês anterior">‹</button><button aria-pressed="true">${esc(nomeMes(mes))}</button><button data-m="1" aria-label="Próximo mês" ${mes >= hoje().slice(0, 7) ? 'disabled' : ''}>›</button>
         ${syncOn() ? `<button data-a="sync">Atualizar</button>` : ''}</div>
       ${!syncOn() ? '<div class="warn">Mostrando só os dados deste aparelho. Ligue a planilha em <a href="#ajustes">Ajustes > Sistema geral</a> para juntar celular, tablet e pedidos do site.</div>' : (S.cfg.sync.ultimo ? `<p class="muted" style="margin-top:-4px">Atualizado com a planilha em ${new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</p>` : '')}
+      ${alertas.length ? `<div class="warn"><b>Estoque:</b> ${alertas.slice(0, 4).map(x => `${esc(x.descricao)} (${x.saldo <= 0 ? 'sem estoque' : 'restam ' + x.saldo})`).join(', ')}${alertas.length > 4 ? ` e mais ${alertas.length - 4}` : ''}.</div>` : ''}
+      <div class="hero card"><span>Faturamento de ${esc(nomeMes(mes))}</span><b>${brl(fat)}</b>${delta(fat, fatAnt)}
+        <div class="share" data-tip="Serviços ${esc(brl(sF))} · Vendas ${esc(brl(vF))}">${fat ? `<i style="flex:${sF || 0.0001};background:${CATCOR.servico}"></i><i style="flex:${vF || 0.0001};background:${CATCOR.venda}"></i>` : '<i style="flex:1;background:#e3e9f0"></i>'}</div>
+        <div class="leg"><span><i style="background:${CATCOR.servico}"></i>Serviços ${brl(sF)}</span><span><i style="background:${CATCOR.venda}"></i>Vendas ${brl(vF)}</span></div></div>
       <div class="kpis">
-        <div class="kpi"><span>Faturamento</span><b>${brl(fat)}</b><span>${recM.length} atendimento(s) e venda(s)</span></div>
-        <div class="kpi"><span>Manutenções</span><b>${brl(sF)}</b><span>${servR.length} concluída(s)</span></div>
-        <div class="kpi"><span>Vendas</span><b>${brl(vF)}</b><span>${vendR.length} venda(s)</span></div>
+        <div class="kpi"><span>Manutenções</span><b>${servR.length}</b><span>concluídas</span></div>
+        <div class="kpi"><span>Vendas</span><b>${vendR.length}</b><span>no mês</span></div>
         <div class="kpi"><span>Ticket médio</span><b>${brl(recM.length ? fat / recM.length : 0)}</b></div>
         <div class="kpi"><span>Orçamentos aprovados</span><b>${enviados.length ? Math.round(aprov.length / enviados.length * 100) + '%' : '-'}</b><span>${aprov.length} de ${enviados.length}</span></div>
-        <div class="kpi"><span>Aguardando aprovação</span><b>${S.os.filter(o => o.status === 'orcamento').length}</b></div>
       </div>
       <div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">Metas de ${esc(nomeMes(mes))}</h3><button class="btn sec" data-a="metas" style="min-height:38px;padding:8px 14px">Editar metas</button></div>
         ${meta('Faturamento', 'faturamento', fat, brl)}${meta('Manutenções concluídas', 'manutencoes', servR.length, String)}${meta('Vendas', 'vendas', vendR.length, String)}</div>
-      <div class="card"><h3>Faturamento dos últimos 6 meses</h3>${barras(seis, brl)}</div>
+      <div class="card"><h3>Faturamento dos últimos 6 meses</h3>${colunas}</div>
+      ${cardSatisf(mes)}
       <div class="grid g2">
+        <div class="card"><h3>Situação das OS</h3>${barras(st, String)}</div>
         <div class="card"><h3>Como os clientes chegaram</h3>${Object.keys(origens).length ? barras(Object.entries(origens).sort((a, b) => b[1] - a[1]), String) : '<p class="muted">Nenhum atendimento no mês.</p>'}</div>
-        <div class="card"><h3>Serviços mais feitos</h3>${Object.keys(svc).length ? barras(Object.entries(svc).sort((a, b) => b[1] - a[1]).slice(0, 6), String) : '<p class="muted">Nenhum serviço concluído no mês.</p>'}</div>
+      </div>
+      <div class="card"><h3>Serviços mais feitos em ${esc(nomeMes(mes))}</h3>${Object.keys(svc).length ? barras(Object.entries(svc).sort((a, b) => b[1] - a[1]).slice(0, 6), String) : '<p class="muted">Nenhum serviço concluído no mês.</p>'}</div>
+      <h2 style="margin-top:22px">Estoque</h2>
+      <div class="etiles">${resumo.map(r => `<button type="button" class="etile${filtroC === r.c ? ' on' : ''}" data-ecat="${esc(r.c)}"><span><i style="background:${CATCOR[r.c]}"></i>${esc(r.c)}</span><b>${r.un} un.</b><small>${r.itens} item(ns)${r.val ? ' · ' + esc(brl(r.val)) : ''}</small>${r.alerta ? `<small class="st st-baixo">! ${r.alerta} acabando</small>` : ''}</button>`).join('')}</div>
+      <div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">${filtroC === 'todas' ? 'Todos os itens' : esc(filtroC)} ${filtroC !== 'todas' ? '<button class="linkbtn" data-ecat="todas">ver todos</button>' : ''}</h3><button class="btn" data-a="entrada" style="min-height:38px;padding:8px 14px">+ Entrada</button></div>
+        ${marcasC.length > 1 ? `<div class="chips mchips"><button data-emarca="todas" aria-pressed="${filtroM === 'todas'}">Todas as marcas</button>${marcasC.map(m => `<button data-emarca="${esc(m)}" aria-pressed="${filtroM === m}">${esc(m)}</button>`).join('')}</div>` : ''}
+        ${blocoEst || '<p class="muted">Nada no estoque ainda. Toque em "+ Entrada" para lançar impressoras, tintas e peças.</p>'}
+        ${blocoEst ? '<p class="muted" style="margin-bottom:0">A marca fina na barra é o estoque mínimo. Toque num item para mudar o mínimo.</p>' : ''}
+        <details style="margin-top:10px"><summary class="muted">Histórico de movimentações</summary>${movs.map(m => `<div class="row"><span>${dBR(m.data)} · ${m.tipo === 'entrada' ? 'Entrada' : m.tipo === 'saida' ? 'Saída' : 'Ajuste'} · ${esc(m.descricao)}<br><small>${esc(m.origem || '')}${m.obs ? ' · ' + esc(m.obs) : ''}</small></span><span>${m.tipo === 'saida' ? '-' : (m.tipo === 'ajuste' && m.qtd < 0 ? '' : '+')}${m.qtd}${!String(m.id).startsWith('venda:') ? ` <button class="linkbtn" data-delmov="${esc(m.id)}">apagar</button>` : ''}</span></div>`).join('') || '<p class="muted">Sem movimentações.</p>'}</details>
       </div>
       <div class="card"><h3>Pedidos do site ${novos.length ? `<span class="tag t-orcamento">${novos.length} novo(s)</span>` : ''}</h3>
         ${(S.pedidos || []).length ? [...S.pedidos].sort((a, b) => String(b.recebido).localeCompare(String(a.recebido))).slice(0, 12).map(p => `<div class="item" style="cursor:default;margin-bottom:8px;align-items:flex-start"><div class="m"><b>${esc(p.nome || 'Sem nome')} · ${esc(p.telefone || '')}</b><span style="white-space:normal">${esc([p.marca, p.modelo].filter(Boolean).join(' '))}${p.problema ? ' · ' + esc(p.problema) : ''}${p.bairro ? ' · ' + esc(p.bairro) : ''}</span><span>${p.recebido ? new Date(p.recebido).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}${p.atendimento ? ' · ' + esc(p.atendimento) : ''}</span>${p.status === 'novo' ? '<span class="tag t-orcamento">Novo</span>' : p.status === 'atendido' ? '<span class="tag t-concluida">Virou atendimento</span>' : '<span class="tag t-recusada">Descartado</span>'}</div>
           ${p.status === 'novo' ? `<div style="display:grid;gap:6px"><button class="btn" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="abrir">Atender</button><button class="btn bad" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="descartar">Descartar</button></div>` : ''}</div>`).join('') : `<p class="muted">${syncOn() ? 'Nenhum pedido do site ainda.' : 'Os pedidos do site aparecem aqui depois de ligar a planilha.'}</p>`}</div>
-      <div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">Estoque</h3><button class="btn" data-a="entrada" style="min-height:38px;padding:8px 14px">+ Entrada</button></div>
-        ${est.length ? `<div class="est">${est.map(x => `<div class="row"><span><b style="color:var(--txt)">${esc(x.descricao)}</b><br><small>${esc(x.categoria)} · entrou ${x.entradas}, saiu ${x.saidas}</small></span><span style="${x.saldo <= 0 ? 'color:var(--bad)' : x.saldo <= 1 ? 'color:#b07a00' : ''}">${x.saldo} un.${x.saldo <= 1 ? (x.saldo <= 0 ? '<br><small>sem estoque</small>' : '<br><small>acabando</small>') : ''}</span></div>`).join('')}</div>` : '<p class="muted">Nada no estoque ainda. Toque em "+ Entrada" para lançar impressoras, tintas e peças.</p>'}
-        <details style="margin-top:10px"><summary class="muted">Histórico de movimentações</summary>${movs.map(m => `<div class="row"><span>${dBR(m.data)} · ${m.tipo === 'entrada' ? 'Entrada' : m.tipo === 'saida' ? 'Saída' : 'Ajuste'} · ${esc(m.descricao)}<br><small>${esc(m.origem || '')}${m.obs ? ' · ' + esc(m.obs) : ''}</small></span><span>${m.tipo === 'saida' ? '-' : (m.tipo === 'ajuste' && m.qtd < 0 ? '' : '+')}${m.qtd}${!String(m.id).startsWith('venda:') ? ` <button class="linkbtn" data-delmov="${esc(m.id)}">apagar</button>` : ''}</span></div>`).join('') || '<p class="muted">Sem movimentações.</p>'}</details>
-      </div>
       <div id="dlgHost"></div>`;
   };
   draw();
@@ -696,6 +775,13 @@ telas.negocio = () => {
   main().onclick = async ev => {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.m) { mes = mesAnt(mes, -Number(b.dataset.m)); return draw(); }
+    if (b.dataset.ecat) { telas.negocio.cat = telas.negocio.cat === b.dataset.ecat ? 'todas' : b.dataset.ecat; draw(); const e = $('.etiles'); if (e) e.scrollIntoView({ block: 'start' }); return; }
+    if (b.dataset.emarca) { telas.negocio.marca = b.dataset.emarca; return draw(); }
+    if (b.dataset.emin) {
+      const k = b.dataset.emin, [cat, ...r] = k.split('|'), atual = (S.estMin || {})[k] ?? EST_MIN[cat] ?? 1, x = saldoEstoque().find(i => i.categoria + '|' + i.descricao.toLowerCase() === k);
+      return modal(`<h3>${esc(x ? x.descricao : r.join('|'))}</h3><p class="muted">${esc(cat)} · saldo ${x ? x.saldo : 0}. Avisar quando chegar em:</p><label class="f">Estoque mínimo<input name="min" type="number" min="0" inputmode="numeric" value="${atual}"></label>`,
+        f => { S.estMin = S.estMin || {}; S.estMin[k] = Math.max(0, parseInt(f.min.value) || 0); });
+    }
     if (b.dataset.a === 'sync') { b.textContent = 'Atualizando…'; await sincronizar(true); return draw(); }
     if (b.dataset.a === 'metas') {
       const m = (S.metas || {})[mes] || {};
@@ -703,17 +789,35 @@ telas.negocio = () => {
         f => { S.metas = S.metas || {}; S.metas[mes] = { faturamento: money(f.faturamento.value) || 0, manutencoes: parseInt(f.manutencoes.value) || 0, vendas: parseInt(f.vendas.value) || 0 }; S.metasMudou = true; });
     }
     if (b.dataset.a === 'entrada') {
-      return modal(`<h3>Entrada no estoque</h3><div class="grid g2">
-        <label class="f">Tipo<select name="tipo"><option value="entrada">Entrada (compra, chegou)</option><option value="ajuste">Ajuste (contagem, perda)</option></select></label>
+      const est = saldoEstoque(), uniq = arr => [...new Set(arr.filter(Boolean))].sort();
+      modal(`<h3>Entrada no estoque</h3>
+        <label class="f">Item já cadastrado<select name="exist"><option value="">Item novo (preencher abaixo)</option>${ESTOQUE_CATS.map(c => { const it = est.filter(x => x.categoria === c); return it.length ? `<optgroup label="${esc(c)}">${it.map(x => `<option value="${esc(chaveItem(x.categoria, x.descricao))}">${esc(x.descricao)} (saldo ${x.saldo})</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
+        <div class="grid g2" id="novoIt" style="margin-top:12px">
         <label class="f">Categoria<select name="cat">${ESTOQUE_CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
-        <label class="f">Item<input name="desc" list="dl-est2" required placeholder="Ex.: Epson L3250"></label>
+        <label class="f">Marca<input name="marca" list="dl-marca" placeholder="Ex.: Epson" autocomplete="off"></label>
+        <label class="f">Modelo ou código<input name="modelo" list="dl-modelo" placeholder="Ex.: L3250 ou 544" autocomplete="off"></label>
+        <label class="f" id="corBox" style="display:none">Cor<select name="cor"><option value="">Escolha</option>${CORES_TINTA.map(c => `<option>${c}</option>`).join('')}</select></label>
+        <label class="f">Detalhe (opcional)<input name="compl" placeholder="Ex.: revisada, 70 ml, almofada"></label></div>
+        <p class="muted" id="prevIt" style="margin:8px 0 0"></p>
+        <div class="grid g2" style="margin-top:12px">
+        <label class="f">Tipo<select name="tipo"><option value="entrada">Entrada (compra, chegou)</option><option value="ajuste">Ajuste (contagem, perda)</option></select></label>
         <label class="f">Quantidade<input name="qtd" type="number" inputmode="numeric" required value="1"></label>
         <label class="f">Custo por unidade (R$)<input name="val" class="money" inputmode="decimal"></label>
         <label class="f">Data<input name="data" type="date" value="${hoje()}"></label></div>
         <label class="f" style="margin-top:12px">Observação (fornecedor, nota...)<input name="obs"></label>
         <p class="muted">No ajuste, use número negativo para tirar do estoque (ex.: -1).</p>
-        <datalist id="dl-est2">${saldoEstoque().map(x => `<option value="${esc(x.descricao)}">`).join('')}</datalist>`,
-        f => { const q = parseInt(f.qtd.value) || 0; if (!q) { toast('Coloque a quantidade.'); return false; } (S.mov = S.mov || []).push({ id: uid(), data: f.data.value || hoje(), tipo: f.tipo.value, categoria: f.cat.value, descricao: f.desc.value.trim(), qtd: f.tipo.value === 'entrada' ? Math.abs(q) : q, valor_unit: money(f.val.value), origem: f.tipo.value === 'entrada' ? 'Entrada manual' : 'Ajuste', obs: f.obs.value.trim() }); toast('Estoque atualizado.'); });
+        <datalist id="dl-marca">${uniq([...MARCAS, ...est.map(x => x.marca)]).map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+        <datalist id="dl-modelo">${uniq(est.map(x => x.modelo)).map(m => `<option value="${esc(m)}">`).join('')}</datalist>`,
+        f => {
+          const q = parseInt(f.qtd.value) || 0; if (!q) { toast('Coloque a quantidade.'); return false; }
+          let it;
+          if (f.exist.value) { const x = est.find(i => chaveItem(i.categoria, i.descricao) === f.exist.value); it = { categoria: x.categoria, descricao: x.descricao, marca: x.marca, modelo: x.modelo, cor: x.cor }; }
+          else { it = descNovo(f); if (!it.descricao) { toast('Coloque a marca e o modelo.'); return false; } }
+          (S.mov = S.mov || []).push({ id: uid(), data: f.data.value || hoje(), tipo: f.tipo.value, ...it, qtd: f.tipo.value === 'entrada' ? Math.abs(q) : q, valor_unit: money(f.val.value), origem: f.tipo.value === 'entrada' ? 'Entrada manual' : 'Ajuste', obs: f.obs.value.trim() }); toast('Estoque atualizado.');
+        });
+      const f = $('#fm'), atual = () => { const tinta = f.cat.value === 'Tinta'; $('#corBox').style.display = tinta ? '' : 'none'; $('#novoIt').style.display = f.exist.value ? 'none' : ''; const d = descNovo(f).descricao; $('#prevIt').textContent = f.exist.value ? '' : d ? 'Vai aparecer no estoque como: ' + d : ''; };
+      f.addEventListener('input', atual); f.addEventListener('change', atual); atual();
+      return;
     }
     if (b.dataset.delmov) { if (!confirm('Apagar esta movimentação do estoque?')) return; S.mov = S.mov.filter(m => m.id !== b.dataset.delmov); marcarApagado('mov', b.dataset.delmov); await salvar(); return draw(); }
     if (b.dataset.ped) {
@@ -732,7 +836,7 @@ telas.ajustes = sub => {
   main().innerHTML = `<h2>Ajustes</h2>
   ${cartaoInstalar() || '<p class="muted">✓ O app já está instalado na tela inicial deste aparelho.</p>'}
   <form id="fc" class="card"><h3>Dados da empresa</h3><p class="muted" style="margin-top:-6px">Saem no topo e nas assinaturas de todos os PDFs. Campo vazio não aparece.</p>
-    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
+    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('googleAval', 'Link para avaliar no Google (opcional)', 'inputmode="url" placeholder="https://g.page/r/.../review"')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
     <button class="btn" style="margin-top:14px" type="submit">Salvar dados</button></form>
   <div class="card"><h3>Assinatura da empresa</h3><p class="muted" style="margin-top:-6px">Faça uma vez. Ela entra sozinha no orçamento, na OS, no checklist e no recibo.</p>
     ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
@@ -874,17 +978,23 @@ const linhaOS = o => { const c = o.cliente || {}, e = o.equip || {}, r = reciboD
 const linhaVenda = v => { const r = reciboDe(v); return { id: v.id, num: v.num, data: v.data, origem: v.origem, cliente: v.cliente?.nome, telefone: v.cliente?.tel, itens: v.itens.map(i => `${i.qtd}x ${i.desc || i.cat} (${i.cat})`).join('; '), total: totalVenda(v), pagamento: v.pagamento, recibo_num: r ? r.num : '', garantia_ate: garAte(r), atualizado: v.atualizado, json: v }; };
 const linhaRecibo = r => { const j = { ...r }; if (j.assinatura && j.assinatura.length > 40000) j.assinatura = null; return { id: r.id, num: r.num, data: r.data, tipo: r.tipo, referente: r.ref, cliente: r.cliente?.nome, telefone: r.cliente?.tel, total: r.total, pagamento: r.pagamento, garantia_ate: garAte(r), assinado: r.assinatura ? 'sim' : 'não', atualizado: r.atualizado, json: j }; };
 // Saídas de estoque geradas pelas vendas
-const movsDeVendas = () => S.vendas.flatMap(v => v.itens.map((i, k) => ESTOQUE_CATS.includes(i.cat) ? { id: `venda:${v.id}:${k}`, data: v.data, tipo: 'saida', categoria: i.cat, descricao: i.desc || i.cat, qtd: i.qtd, valor_unit: i.valor, origem: `Venda ${num(v.num)}`, obs: v.cliente?.nome || '' } : null).filter(Boolean));
+const MARCAS = ['Epson', 'Canon', 'HP', 'Brother'];
+const CORES_TINTA = ['Preta', 'Ciano', 'Magenta', 'Amarela', 'Kit 4 cores', 'Outra'];
+const CORHEX = { Preta: '#1f1f1f', Ciano: '#00a3e0', Magenta: '#EC008C', Amarela: '#f2c200', 'Kit 4 cores': 'conic-gradient(#00a3e0 0 25%,#EC008C 0 50%,#f2c200 0 75%,#1f1f1f 0)' };
+const chaveItem = (cat, desc) => cat + '|' + String(desc || '').trim().toLowerCase();
+const fichaItem = () => { const f = {}; (S.mov || []).forEach(m => { const k = chaveItem(m.categoria, m.descricao); const a = f[k] || (f[k] = {}); ['marca', 'modelo', 'cor'].forEach(c => { if (m[c] && !a[c]) a[c] = m[c]; }); }); return f; };
+const movsDeVendas = () => { const fi = fichaItem(); return S.vendas.flatMap(v => v.itens.map((i, k) => { if (!ESTOQUE_CATS.includes(i.cat)) return null; const d = i.desc || i.cat, x = fi[chaveItem(i.cat, d)] || {}; return { id: `venda:${v.id}:${k}`, data: v.data, tipo: 'saida', categoria: i.cat, descricao: d, qtd: i.qtd, valor_unit: i.valor, origem: `Venda ${num(v.num)}`, obs: v.cliente?.nome || '', marca: x.marca || '', modelo: x.modelo || '', cor: x.cor || '' }; }).filter(Boolean)); };
 function saldoEstoque() {
   const m = new Map();
   [...(S.mov || []), ...movsDeVendas()].forEach(x => {
     const k = x.categoria + '|' + String(x.descricao || '').trim().toLowerCase();
-    const a = m.get(k) || { categoria: x.categoria, descricao: String(x.descricao || '').trim(), saldo: 0, entradas: 0, saidas: 0, ult: '' };
+    const a = m.get(k) || { categoria: x.categoria, descricao: String(x.descricao || '').trim(), marca: '', modelo: '', cor: '', saldo: 0, entradas: 0, saidas: 0, ult: '' };
+    ['marca', 'modelo', 'cor'].forEach(c => { if (x[c] && !a[c]) a[c] = x[c]; });
     const q = Number(x.qtd) || 0;
     if (x.tipo === 'entrada') { a.saldo += q; a.entradas += q; } else if (x.tipo === 'saida') { a.saldo -= q; a.saidas += q; } else if (x.tipo === 'ajuste') a.saldo += q;
     if ((x.data || '') > a.ult) a.ult = x.data; m.set(k, a);
   });
-  return [...m.values()].sort((a, b) => a.categoria.localeCompare(b.categoria) || a.descricao.localeCompare(b.descricao));
+  return [...m.values()].map(a => { if (!a.marca) { const mm = MARCAS.find(b => a.descricao.toLowerCase().startsWith(b.toLowerCase() + ' ')); if (mm) a.marca = mm; } return a; }).sort((a, b) => a.categoria.localeCompare(b.categoria) || a.descricao.localeCompare(b.descricao));
 }
 let syncTimer = null, sincronizando = false;
 const syncOn = () => !!(S.cfg.sync && S.cfg.sync.url && S.cfg.sync.chave);
@@ -905,9 +1015,10 @@ async function sincronizar(avisar) {
     const os = mudou(S.os), vs = mudou(S.vendas), rs = mudou(S.recibos), ms = mudou(S.mov || []);
     const limpa = r => { const { _h, ...x } = r; return x; };
     const corpo = { acao: 'sync', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))),
-      Estoque_Mov: [...ms.map(limpa), ...movsDeVendas()], Apagados: S.apagados || [], Metas: S.metasMudou ? S.metas : null, Pedidos: (S.pedidos || []).filter(p => p._mudou).map(p => ({ id: p.id, status: p.status, atendimento: p.atendimento || '' })) };
+      Estoque_Mov: [...ms.map(limpa), ...movsDeVendas()], Apagados: S.apagados || [], Metas: S.metasMudou ? S.metas : null, Avaliacoes: (S.avaliacoes || []).filter(a => a._env).map(({ _env, ...a }) => a), Pedidos: (S.pedidos || []).filter(p => p._mudou).map(p => ({ id: p.id, status: p.status, atendimento: p.atendimento || '' })) };
     const dados = await chamarScript(corpo);
     [...os, ...vs, ...rs, ...ms].forEach(r => { S.syncH[r.id] = r._h; delete r._h; });
+    (S.avaliacoes || []).forEach(a => delete a._env);
     S.apagados = []; S.metasMudou = false; (S.pedidos || []).forEach(p => delete p._mudou);
     mesclar(dados);
     S.cfg.sync.ultimo = agora(); S.cfg.sync.erro = '';
@@ -943,11 +1054,22 @@ function mesclar(d) {
   S.os = junta(S.os, d.OS || []); S.vendas = junta(S.vendas, d.Vendas || []); S.recibos = junta(S.recibos, d.Recibos || []);
   S.mov = junta(S.mov || [], (d.Estoque_Mov || []).filter(m => !String(m.id).startsWith('venda:')).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
   S.pedidos = (d.Pedidos_Site || []).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
+  if (d.Avaliacoes) { const rem = d.Avaliacoes.map(a => ({ ...a, nota: Number(a.nota) || 0 })), ids = new Set(rem.map(a => a.id)); S.avaliacoes = [...rem, ...(S.avaliacoes || []).filter(a => a._env && !ids.has(a.id))]; }
   if (!S.metasMudou && d.Metas && d.Metas.length) { const m = {}; d.Metas.forEach(x => { (m[x.mes] = m[x.mes] || {})[x.indicador] = Number(x.meta) || 0; }); S.metas = m; }
   S.seq.os = Math.max(S.seq.os, ...S.os.map(o => o.num || 0)); S.seq.venda = Math.max(S.seq.venda, ...S.vendas.map(v => v.num || 0)); S.seq.recibo = Math.max(S.seq.recibo, ...S.recibos.map(r => r.num || 0));
 }
 window.addEventListener('online', () => agendarSync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && syncOn()) agendarSync(); });
+
+
+// Dica ao passar o dedo/mouse nos gráficos
+(() => {
+  const mostrar = (el, x, y) => { const t = $('#tip'); if (!t) return; t.textContent = el.dataset.tip; t.style.display = 'block'; const w = t.offsetWidth; t.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + 'px'; t.style.top = Math.max(8, y - t.offsetHeight - 12) + 'px'; };
+  const esconder = () => { const t = $('#tip'); if (t) t.style.display = 'none'; };
+  document.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const el = e.target.closest('[data-tip]'); el ? mostrar(el, e.clientX, e.clientY) : esconder(); });
+  document.addEventListener('pointerdown', e => { const el = e.target.closest('[data-tip]'); if (el && e.pointerType !== 'mouse') { mostrar(el, e.clientX, e.clientY); clearTimeout(window.__tipT); window.__tipT = setTimeout(esconder, 2500); } else if (!el) esconder(); });
+  window.addEventListener('scroll', esconder, { passive: true });
+})();
 
 // ===== Navegação =====
 function render() {

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Avalie o nosso atendimento · Bulk Ink Express</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0B1F3A">
+<style>
+:root{--navy:#0B1F3A;--cy:#00AEEF;--mg:#EC008C;--mut:#5f6b78;--line:#d6e0ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#eef3f8;color:#1a1a1a;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{width:100%;background:var(--navy);color:#fff;padding:16px;text-align:center;border-bottom:4px solid;border-image:linear-gradient(90deg,var(--cy),var(--mg),#FFD200) 1}
+header img{height:44px;background:#fff;border-radius:8px;padding:4px 8px}
+main{width:min(480px,100%);padding:18px 16px 40px}
+.card{background:#fff;border-radius:18px;padding:22px 18px;box-shadow:0 4px 18px rgba(11,31,58,.08)}
+h1{font-size:22px;margin:0 0 6px;color:var(--navy)}
+p{line-height:1.45}
+.muted{color:var(--mut);margin:0 0 14px}
+.stars{display:flex;justify-content:center;gap:4px;margin:18px 0 6px}
+.stars button{background:none;border:0;font-size:46px;line-height:1;color:#cfd8e2;cursor:pointer;padding:4px;min-width:56px;min-height:56px;transition:transform .1s}
+.stars button.on{color:#f2a900}
+.stars button:active{transform:scale(.9)}
+#rot{text-align:center;font-weight:700;color:var(--navy);min-height:1.4em;margin:0 0 14px}
+textarea{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:12px;font:inherit;min-height:90px;resize:vertical}
+label{font-weight:600;font-size:15px;display:block;margin-bottom:6px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:14px;background:var(--navy);color:#fff;font:inherit;font-weight:700;font-size:17px;min-height:54px;margin-top:14px;cursor:pointer;text-decoration:none}
+.btn:disabled{opacity:.45}
+.btn.g{background:#fff;color:var(--navy);border:2px solid var(--navy)}
+.ok{text-align:center}.ok .big{font-size:54px;margin:4px 0}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<header><img src="logo-doc.png" alt="Bulk Ink Express"></header>
+<main>
+  <div class="card" id="form">
+    <h1 id="ola">Como foi o nosso atendimento?</h1>
+    <p class="muted" id="ref"></p>
+    <div class="stars" role="radiogroup" aria-label="Nota de 1 a 5 estrelas"></div>
+    <p id="rot" aria-live="polite"></p>
+    <label for="com">Quer deixar um comentário? (opcional)</label>
+    <textarea id="com" maxlength="600" placeholder="O que gostou ou o que podemos melhorar"></textarea>
+    <button class="btn" id="env" disabled>Enviar avaliação</button>
+    <p><small>Sua resposta vai só para a Bulk Ink Express.</small></p>
+  </div>
+  <div class="card ok" id="fim" hidden>
+    <div class="big">🙏</div>
+    <h1>Obrigado!</h1>
+    <p id="fimtxt"></p>
+    <div id="fimbtn"></div>
+  </div>
+</main>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const rid = q.get('r') || '', nome = q.get('n') || '', ref = q.get('ref') || '', script = q.get('s') || '', zap = (q.get('w') || '').replace(/\D/g, ''), google = q.get('g') || '';
+  const $ = s => document.querySelector(s);
+  if (nome) $('#ola').textContent = `${nome}, como foi o nosso atendimento?`;
+  $('#ref').textContent = ref ? `Sobre: ${ref}. Toque nas estrelas.` : 'Toque nas estrelas para dar a sua nota.';
+  const ROT = ['', 'Muito ruim', 'Ruim', 'Regular', 'Bom', 'Excelente!'];
+  let nota = 0;
+  const box = $('.stars');
+  for (let i = 1; i <= 5; i++) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = '★'; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', `${i} estrela${i > 1 ? 's' : ''}`);
+    b.onclick = () => { nota = i; [...box.children].forEach((x, k) => { x.classList.toggle('on', k < i); x.setAttribute('aria-checked', k === i - 1); }); $('#rot').textContent = ROT[i]; $('#env').disabled = false; };
+    box.appendChild(b);
+  }
+  $('#env').onclick = async () => {
+    const com = $('#com').value.trim();
+    $('#env').disabled = true; $('#env').textContent = 'Enviando…';
+    let foi = false;
+    if (script && /^https:\/\/script\.google(usercontent)?\.com\//.test(script)) {
+      try { await fetch(script, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'avaliacao', avaliacao: { recibo_id: rid, referente: ref, cliente: nome, nota, comentario: com } }) }); foi = true; } catch (e) {}
+    }
+    $('#form').hidden = true; $('#fim').hidden = false;
+    const btns = [];
+    if (!foi && zap) btns.push(`<a class="btn" href="https://wa.me/${zap.length <= 11 ? '55' + zap : zap}?text=${encodeURIComponent(`Avaliação${ref ? ' (' + ref + ')' : ''}: ${nota} de 5 estrelas${com ? '\n' + com : ''}`)}">Enviar a nota pelo WhatsApp</a>`);
+    if (nota >= 4 && /^https:\/\//.test(google)) btns.push(`<a class="btn ${btns.length ? 'g' : ''}" href="${google.replace(/"/g, '')}" target="_blank" rel="noopener">⭐ Avaliar também no Google</a>`);
+    $('#fimtxt').textContent = nota >= 4 ? 'Ficamos muito felizes! Se puder, conte para outras pessoas também.' : 'Sentimos muito. Vamos entrar em contato para resolver.';
+    if (!foi && zap) $('#fimtxt').textContent += ' Toque no botão abaixo para nos mandar a nota.';
+    $('#fimbtn').innerHTML = btns.join('');
+  };
+})();
+</script>
+</body>
+</html>

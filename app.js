@@ -80,13 +80,14 @@ const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce(
 const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
 const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
 
-const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
+const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
 let S = PADRAO();
 async function carregar() {
   try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}); }
   catch (e) { try { const d = JSON.parse(localStorage.getItem('bie-gestao') || 'null'); if (d) S = Object.assign(PADRAO(), d); } catch (e2) {} }
 }
-async function salvar() {
+async function salvar(semSync) {
+  if (!semSync) agendarSync();
   try { await DB.set('dados', JSON.parse(JSON.stringify(S))); }
   catch (e) { try { localStorage.setItem('bie-gestao', JSON.stringify(S)); } catch (e2) { toast('Não consegui salvar. Faça uma cópia de segurança.'); } }
 }
@@ -242,11 +243,12 @@ telas.inicio = () => {
   main().innerHTML = `
     ${cartaoInstalar()}
     ${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
-    ${temDados && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
+    ${temDados && !syncOn() && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
     <div class="home-act">
       <button data-go="#atendimento/novo" style="background:linear-gradient(135deg,#00AEEF,#0077c8)">+ Novo atendimento<span>Checklist que vira OS</span></button>
       <button data-go="#atendimento/novo/orcamento" style="background:linear-gradient(135deg,#7a4fd6,#EC008C)">+ Novo orçamento<span>Para enviar ao cliente</span></button>
       <button data-go="#venda/nova" style="background:linear-gradient(135deg,#ff8a00,#EC008C)">+ Nova venda<span>Impressora, tinta, peça</span></button>
+      <button data-go="#negocio" style="background:linear-gradient(135deg,#0B1F3A,#24406b)">Visão do negócio<span>${(S.pedidos || []).filter(p => p.status === 'novo').length ? `${(S.pedidos || []).filter(p => p.status === 'novo').length} pedido(s) novo(s) do site` : 'Indicadores, metas e estoque'}</span></button>
     </div>
     <div class="kpis">
       <div class="kpi"><span>Serviços no mês</span><b>${brl(somaR(conclMes))}</b><span>${conclMes.length} recibo(s)</span></div>
@@ -308,7 +310,9 @@ telas.recibos = () => listaFiltrada('Recibos', () => porData(S.recibos), [
 
 // ----- Atendimento: checklist que gera a OS -----
 telas.atendimento = (id, modo) => {
-  const novo = id === 'novo', o = novo ? { data: hoje(), modo: 'trouxe', origem: ORIGENS[0], s1: [], s2: [], s3: [], s4: [], outros: [] } : S.os.find(x => x.id === id);
+  const pre = id === 'novo' ? window.__prefill : null; window.__prefill = null;
+  const novo_ = { data: hoje(), modo: 'trouxe', origem: ORIGENS[0], s1: [], s2: [], s3: [], s4: [], outros: [] };
+  const novo = id === 'novo', o = novo ? Object.assign(novo_, pre || {}) : S.os.find(x => x.id === id);
   if (!o) return ir('#os');
   const soOrc = novo && modo === 'orcamento';
   const sel4 = Object.fromEntries((o.s4 || []).map(s => [s.i, s.valor]));
@@ -371,7 +375,7 @@ telas.atendimento = (id, modo) => {
     const d = ler();
     if (!d.cliente.nome) { toast('Coloque o nome do cliente.'); f.c_nome.focus(); return; }
     let alvo;
-    if (novo) { S.seq.os++; alvo = { id: uid(), num: S.seq.os, status: 'aberta', criado: agora(), hist: [{ q: agora(), t: soOrc ? 'Orçamento criado' : 'Checklist preenchido · OS gerada' }], ...d }; S.os.push(alvo); }
+    if (novo) { S.seq.os++; alvo = { id: uid(), num: S.seq.os, status: 'aberta', criado: agora(), hist: [{ q: agora(), t: soOrc ? 'Orçamento criado' : 'Checklist preenchido · OS gerada' }], ...d }; if (pre && pre.pedidoId) { alvo.pedidoId = pre.pedidoId; const pd = (S.pedidos || []).find(x => x.id === pre.pedidoId); if (pd) { pd.status = 'atendido'; pd.atendimento = 'OS ' + num(alvo.num); pd._mudou = true; } } S.os.push(alvo); }
     else { alvo = Object.assign(o, d); (o.hist = o.hist || []).push({ q: agora(), t: 'OS editada' }); }
     await salvar(); toast(novo ? `OS ${num(alvo.num)} gerada.` : 'Alterações salvas.');
     ir('#os/' + alvo.id);
@@ -426,7 +430,7 @@ telas.os_det = id => {
     aprovar: () => reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje() }),
     recusar: () => { if (confirm('Marcar o orçamento como recusado?')) reg('Cliente recusou o orçamento', { status: 'recusada' }); },
     reabrir: () => reg('OS reaberta', { status: o.orcData ? 'orcamento' : 'aberta' }),
-    del: async () => { if (!confirm(`Excluir a OS ${num(o.num)} de ${c.nome}? Isso não tem volta.`)) return; for (const f of (o.fotos || [])) await FOTO.del(f.id); S.os = S.os.filter(x => x !== o); await salvar(); toast('OS excluída.'); ir('#os'); }
+    del: async () => { if (!confirm(`Excluir a OS ${num(o.num)} de ${c.nome}? Isso não tem volta.`)) return; for (const f of (o.fotos || [])) await FOTO.del(f.id); S.os = S.os.filter(x => x !== o); marcarApagado('os', o.id); await salvar(); toast('OS excluída.'); ir('#os'); }
   };
   main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
   // fotos: carrega as miniaturas e liga os botões
@@ -464,12 +468,13 @@ telas.os_det = id => {
 telas.venda_form = id => {
   const nova = id === 'nova', v = nova ? { data: hoje(), origem: ORIGENS[0], itens: [{ cat: 'Tinta', desc: '', qtd: 1, valor: null }], pagamento: 'Pix' } : S.vendas.find(x => x.id === id);
   if (!v) return ir('#vendas');
-  const linha = (i = {}) => `<div class="it-row"><select name="i_cat" aria-label="Tipo">${CATS.map(c => `<option ${c === i.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><input name="i_desc" placeholder="Descrição (ex.: Kit tinta 4 cores L3250)" value="${esc(i.desc)}"><input name="i_qtd" type="number" min="1" inputmode="numeric" value="${esc(i.qtd || 1)}" aria-label="Quantidade"><input name="i_val" class="money" inputmode="decimal" placeholder="Valor un." value="${esc(mIn(i.valor))}"><button type="button" class="del" aria-label="Remover">×</button></div>`;
+  const linha = (i = {}) => `<div class="it-row"><select name="i_cat" aria-label="Tipo">${CATS.map(c => `<option ${c === i.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><input name="i_desc" list="dl-est" placeholder="Descrição (ex.: Kit tinta 4 cores L3250)" value="${esc(i.desc)}"><input name="i_qtd" type="number" min="1" inputmode="numeric" value="${esc(i.qtd || 1)}" aria-label="Quantidade"><input name="i_val" class="money" inputmode="decimal" placeholder="Valor un." value="${esc(mIn(i.valor))}"><button type="button" class="del" aria-label="Remover">×</button></div>`;
   main().innerHTML = `<h2>${nova ? 'Nova venda' : 'Editar venda ' + num(v.num)}</h2>
   <form id="fv" autocomplete="off">
     <div class="card"><div class="grid g3"><label class="f">Data<input type="date" name="data" value="${esc(v.data)}"></label><label class="f">Como chegou<select name="origem">${ORIGENS.map(x => `<option ${x === v.origem ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">Pagamento<select name="pagamento">${PAGTOS.map(x => `<option ${x === v.pagamento ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div></div>
     <div class="card"><h3>Cliente</h3>${clienteCampos(v.cliente)}</div>
-    <div class="card"><h3>Itens vendidos</h3><div id="itens">${v.itens.map(linha).join('')}</div><button type="button" class="btn sec" id="addIt">+ Item</button></div>
+    <datalist id="dl-est">${saldoEstoque().map(x => `<option value="${esc(x.descricao)}">${esc(x.categoria)} · saldo ${x.saldo}</option>`).join('')}</datalist>
+    <div class="card"><h3>Itens vendidos</h3><p class="muted" style="margin-top:-6px">Use o mesmo nome do item do estoque para a saída ser descontada certinho.</p><div id="itens">${v.itens.map(linha).join('')}</div><button type="button" class="btn sec" id="addIt">+ Item</button></div>
     <details class="card" ${v.equip && (v.equip.modelo || v.equip.serie) ? 'open' : ''}><summary><h3 style="margin:0">Impressora vendida (marca, modelo e série) ▾</h3></summary><div style="margin-top:10px">${equipCampos(v.equip)}</div></details>
     <div class="card"><label class="f">Observações<textarea name="obs">${esc(v.obs)}</textarea></label></div>
     <div class="tot"><span>Total</span><span id="tot">R$ 0,00</span></div>
@@ -508,7 +513,7 @@ telas.venda_det = id => {
     <div class="btns"><button class="btn sec" data-go="#venda/${v.id}/editar">Editar venda</button><button class="btn bad" data-a="del">Excluir venda</button></div>`;
   main().onclick = async ev => {
     const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go);
-    if (b.dataset.a === 'del' && confirm(`Excluir a venda ${num(v.num)}?`)) { S.vendas = S.vendas.filter(x => x !== v); await salvar(); ir('#vendas'); }
+    if (b.dataset.a === 'del' && confirm(`Excluir a venda ${num(v.num)}?`)) { S.vendas = S.vendas.filter(x => x !== v); marcarApagado('venda', v.id); await salvar(); ir('#vendas'); }
   };
 };
 
@@ -585,7 +590,7 @@ telas.recibo_det = (id, novo) => {
     if (a === 'ver') abrirArquivo(pdf(), arq);
     if (a === 'wa' || a === 'mail') { if (await enviar(a === 'wa' ? 'wa' : 'email', pdf(), arq, c, msgRec(r))) { r.enviado = r.enviado || []; r.enviado.push({ q: agora(), via: a }); await salvar(); } }
     if (a === 'del' && confirm(`Excluir o recibo ${num(r.num)}?`)) {
-      S.recibos = S.recibos.filter(x => x !== r);
+      S.recibos = S.recibos.filter(x => x !== r); marcarApagado('recibo', r.id);
       const ori = r.tipo === 'venda' ? S.vendas.find(x => x.id === r.refId) : S.os.find(x => x.id === r.refId);
       if (ori && ori.reciboId === r.id) { delete ori.reciboId; if (r.tipo !== 'venda') ori.status = 'aprovada'; }
       await salvar(); ir('#recibos');
@@ -630,6 +635,97 @@ telas.cliente = k => {
     <h3 style="margin-top:18px">Compras (${vs.length})</h3><div class="list">${vs.map(v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>Venda ${num(v.num)}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))} · ${dBR(v.data)}</span></div><div class="r">${brl(totalVenda(v))}</div></a>`).join('') || '<p class="muted">Nenhuma.</p>'}</div>`;
 };
 
+
+// ----- Visão do negócio -----
+const MESN = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const nomeMes = m => { const [y, mm] = m.split('-').map(Number); return `${MESN[mm - 1]}/${String(y).slice(2)}`; };
+const mesAnt = (m, n) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 - n, 1)); return d.toISOString().slice(0, 7); };
+const barras = (linhas, fmt) => { const mx = Math.max(1, ...linhas.map(l => l[1])); return `<div class="bars">${linhas.map(([r, v, dest]) => `<div class="bar"><span>${esc(r)}</span><div><i style="width:${Math.round(v / mx * 100)}%;${dest ? 'background:var(--mg)' : ''}"></i></div><b>${fmt(v)}</b></div>`).join('')}</div>`; };
+telas.negocio = () => {
+  let mes = telas.negocio.mes || hoje().slice(0, 7);
+  const draw = () => {
+    telas.negocio.mes = mes;
+    // Faturamento = serviços com recibo + vendas do mês (com ou sem recibo)
+    const fatMes = m => S.recibos.filter(r => r.tipo !== 'venda' && (r.data || '').startsWith(m)).reduce((a, r) => a + (Number(r.total) || 0), 0) + S.vendas.filter(v => (v.data || '').startsWith(m)).reduce((a, v) => a + (v.reciboId && reciboDe(v) ? Number(reciboDe(v).total) || 0 : totalVenda(v)), 0);
+    const servR = S.recibos.filter(r => r.tipo !== 'venda' && (r.data || '').startsWith(mes)), vendR = S.vendas.filter(v => (v.data || '').startsWith(mes));
+    const fat = fatMes(mes), sF = servR.reduce((a, r) => a + (Number(r.total) || 0), 0), vF = fat - sF, recM = [...servR, ...vendR];
+    const osM = S.os.filter(o => (o.data || '').startsWith(mes));
+    const enviados = osM.filter(o => o.orcData), aprov = enviados.filter(o => ['aprovada', 'concluida'].includes(o.status));
+    const metas = (S.metas || {})[mes] || {};
+    const meta = (rot, k, atual, fmt) => { const m = Number(metas[k]) || 0, pct = m ? Math.min(100, Math.round(atual / m * 100)) : 0; return `<div class="meta"><div class="row" style="border:0;padding:0 0 4px"><span>${rot}</span><span>${fmt(atual)}${m ? ` de ${fmt(m)} · ${pct}%` : ' · sem meta'}</span></div><div class="pbar"><i style="width:${pct}%"></i></div></div>`; };
+    const seis = [5, 4, 3, 2, 1, 0].map(n => mesAnt(mes, n)).map(m => [nomeMes(m), fatMes(m), m === mes]);
+    const origens = {}; osM.forEach(o => origens[o.origem || 'Outro'] = (origens[o.origem || 'Outro'] || 0) + 1);
+    const svc = {}; S.os.filter(o => o.status === 'concluida' && (o.concluidoEm || o.data || '').startsWith(mes)).forEach(o => P.servicos(o).forEach(x => svc[x.servico] = (svc[x.servico] || 0) + 1));
+    const est = saldoEstoque(), novos = (S.pedidos || []).filter(p => p.status === 'novo');
+    const movs = [...(S.mov || []), ...movsDeVendas()].sort((a, b) => (b.data || '').localeCompare(a.data || '')).slice(0, 15);
+    main().innerHTML = `<h2>Visão do negócio</h2>
+      <div class="chips" style="align-items:center"><button data-m="-1" aria-label="Mês anterior">‹</button><button aria-pressed="true">${esc(nomeMes(mes))}</button><button data-m="1" aria-label="Próximo mês" ${mes >= hoje().slice(0, 7) ? 'disabled' : ''}>›</button>
+        ${syncOn() ? `<button data-a="sync">Atualizar</button>` : ''}</div>
+      ${!syncOn() ? '<div class="warn">Mostrando só os dados deste aparelho. Ligue a planilha em <a href="#ajustes">Ajustes > Sistema geral</a> para juntar celular, tablet e pedidos do site.</div>' : (S.cfg.sync.ultimo ? `<p class="muted" style="margin-top:-4px">Atualizado com a planilha em ${new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</p>` : '')}
+      <div class="kpis">
+        <div class="kpi"><span>Faturamento</span><b>${brl(fat)}</b><span>${recM.length} atendimento(s) e venda(s)</span></div>
+        <div class="kpi"><span>Manutenções</span><b>${brl(sF)}</b><span>${servR.length} concluída(s)</span></div>
+        <div class="kpi"><span>Vendas</span><b>${brl(vF)}</b><span>${vendR.length} venda(s)</span></div>
+        <div class="kpi"><span>Ticket médio</span><b>${brl(recM.length ? fat / recM.length : 0)}</b></div>
+        <div class="kpi"><span>Orçamentos aprovados</span><b>${enviados.length ? Math.round(aprov.length / enviados.length * 100) + '%' : '-'}</b><span>${aprov.length} de ${enviados.length}</span></div>
+        <div class="kpi"><span>Aguardando aprovação</span><b>${S.os.filter(o => o.status === 'orcamento').length}</b></div>
+      </div>
+      <div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">Metas de ${esc(nomeMes(mes))}</h3><button class="btn sec" data-a="metas" style="min-height:38px;padding:8px 14px">Editar metas</button></div>
+        ${meta('Faturamento', 'faturamento', fat, brl)}${meta('Manutenções concluídas', 'manutencoes', servR.length, String)}${meta('Vendas', 'vendas', vendR.length, String)}</div>
+      <div class="card"><h3>Faturamento dos últimos 6 meses</h3>${barras(seis, brl)}</div>
+      <div class="grid g2">
+        <div class="card"><h3>Como os clientes chegaram</h3>${Object.keys(origens).length ? barras(Object.entries(origens).sort((a, b) => b[1] - a[1]), String) : '<p class="muted">Nenhum atendimento no mês.</p>'}</div>
+        <div class="card"><h3>Serviços mais feitos</h3>${Object.keys(svc).length ? barras(Object.entries(svc).sort((a, b) => b[1] - a[1]).slice(0, 6), String) : '<p class="muted">Nenhum serviço concluído no mês.</p>'}</div>
+      </div>
+      <div class="card"><h3>Pedidos do site ${novos.length ? `<span class="tag t-orcamento">${novos.length} novo(s)</span>` : ''}</h3>
+        ${(S.pedidos || []).length ? [...S.pedidos].sort((a, b) => String(b.recebido).localeCompare(String(a.recebido))).slice(0, 12).map(p => `<div class="item" style="cursor:default;margin-bottom:8px;align-items:flex-start"><div class="m"><b>${esc(p.nome || 'Sem nome')} · ${esc(p.telefone || '')}</b><span style="white-space:normal">${esc([p.marca, p.modelo].filter(Boolean).join(' '))}${p.problema ? ' · ' + esc(p.problema) : ''}${p.bairro ? ' · ' + esc(p.bairro) : ''}</span><span>${p.recebido ? new Date(p.recebido).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}${p.atendimento ? ' · ' + esc(p.atendimento) : ''}</span>${p.status === 'novo' ? '<span class="tag t-orcamento">Novo</span>' : p.status === 'atendido' ? '<span class="tag t-concluida">Virou atendimento</span>' : '<span class="tag t-recusada">Descartado</span>'}</div>
+          ${p.status === 'novo' ? `<div style="display:grid;gap:6px"><button class="btn" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="abrir">Atender</button><button class="btn bad" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="descartar">Descartar</button></div>` : ''}</div>`).join('') : `<p class="muted">${syncOn() ? 'Nenhum pedido do site ainda.' : 'Os pedidos do site aparecem aqui depois de ligar a planilha.'}</p>`}</div>
+      <div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">Estoque</h3><button class="btn" data-a="entrada" style="min-height:38px;padding:8px 14px">+ Entrada</button></div>
+        ${est.length ? `<div class="est">${est.map(x => `<div class="row"><span><b style="color:var(--txt)">${esc(x.descricao)}</b><br><small>${esc(x.categoria)} · entrou ${x.entradas}, saiu ${x.saidas}</small></span><span style="${x.saldo <= 0 ? 'color:var(--bad)' : x.saldo <= 1 ? 'color:#b07a00' : ''}">${x.saldo} un.${x.saldo <= 1 ? (x.saldo <= 0 ? '<br><small>sem estoque</small>' : '<br><small>acabando</small>') : ''}</span></div>`).join('')}</div>` : '<p class="muted">Nada no estoque ainda. Toque em "+ Entrada" para lançar impressoras, tintas e peças.</p>'}
+        <details style="margin-top:10px"><summary class="muted">Histórico de movimentações</summary>${movs.map(m => `<div class="row"><span>${dBR(m.data)} · ${m.tipo === 'entrada' ? 'Entrada' : m.tipo === 'saida' ? 'Saída' : 'Ajuste'} · ${esc(m.descricao)}<br><small>${esc(m.origem || '')}${m.obs ? ' · ' + esc(m.obs) : ''}</small></span><span>${m.tipo === 'saida' ? '-' : (m.tipo === 'ajuste' && m.qtd < 0 ? '' : '+')}${m.qtd}${!String(m.id).startsWith('venda:') ? ` <button class="linkbtn" data-delmov="${esc(m.id)}">apagar</button>` : ''}</span></div>`).join('') || '<p class="muted">Sem movimentações.</p>'}</details>
+      </div>
+      <div id="dlgHost"></div>`;
+  };
+  draw();
+  const modal = (html, onOk) => {
+    $('#dlgHost').innerHTML = `<div class="foto-full" style="background:rgba(5,12,24,.7)"><form class="card" id="fm" style="width:min(520px,94vw);max-height:90vh;overflow:auto">${html}<div class="btns" style="margin-top:12px"><button type="button" class="btn sec" data-x="cancelar">Cancelar</button><button class="btn" type="submit">Salvar</button></div></form></div>`;
+    const f = $('#fm'); moneyBlur(f);
+    f.onclick = e => { if (e.target.dataset.x === 'cancelar') $('#dlgHost').innerHTML = ''; };
+    f.onsubmit = async e => { e.preventDefault(); if (await onOk(f) !== false) { $('#dlgHost').innerHTML = ''; await salvar(); draw(); } };
+  };
+  main().onclick = async ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.m) { mes = mesAnt(mes, -Number(b.dataset.m)); return draw(); }
+    if (b.dataset.a === 'sync') { b.textContent = 'Atualizando…'; await sincronizar(true); return draw(); }
+    if (b.dataset.a === 'metas') {
+      const m = (S.metas || {})[mes] || {};
+      return modal(`<h3>Metas de ${esc(nomeMes(mes))}</h3><div class="grid"><label class="f">Faturamento (R$)<input name="faturamento" class="money" inputmode="decimal" value="${esc(mIn(m.faturamento))}"></label><label class="f">Manutenções concluídas<input name="manutencoes" type="number" min="0" inputmode="numeric" value="${esc(m.manutencoes || '')}"></label><label class="f">Vendas<input name="vendas" type="number" min="0" inputmode="numeric" value="${esc(m.vendas || '')}"></label></div>`,
+        f => { S.metas = S.metas || {}; S.metas[mes] = { faturamento: money(f.faturamento.value) || 0, manutencoes: parseInt(f.manutencoes.value) || 0, vendas: parseInt(f.vendas.value) || 0 }; S.metasMudou = true; });
+    }
+    if (b.dataset.a === 'entrada') {
+      return modal(`<h3>Entrada no estoque</h3><div class="grid g2">
+        <label class="f">Tipo<select name="tipo"><option value="entrada">Entrada (compra, chegou)</option><option value="ajuste">Ajuste (contagem, perda)</option></select></label>
+        <label class="f">Categoria<select name="cat">${ESTOQUE_CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
+        <label class="f">Item<input name="desc" list="dl-est2" required placeholder="Ex.: Epson L3250"></label>
+        <label class="f">Quantidade<input name="qtd" type="number" inputmode="numeric" required value="1"></label>
+        <label class="f">Custo por unidade (R$)<input name="val" class="money" inputmode="decimal"></label>
+        <label class="f">Data<input name="data" type="date" value="${hoje()}"></label></div>
+        <label class="f" style="margin-top:12px">Observação (fornecedor, nota...)<input name="obs"></label>
+        <p class="muted">No ajuste, use número negativo para tirar do estoque (ex.: -1).</p>
+        <datalist id="dl-est2">${saldoEstoque().map(x => `<option value="${esc(x.descricao)}">`).join('')}</datalist>`,
+        f => { const q = parseInt(f.qtd.value) || 0; if (!q) { toast('Coloque a quantidade.'); return false; } (S.mov = S.mov || []).push({ id: uid(), data: f.data.value || hoje(), tipo: f.tipo.value, categoria: f.cat.value, descricao: f.desc.value.trim(), qtd: f.tipo.value === 'entrada' ? Math.abs(q) : q, valor_unit: money(f.val.value), origem: f.tipo.value === 'entrada' ? 'Entrada manual' : 'Ajuste', obs: f.obs.value.trim() }); toast('Estoque atualizado.'); });
+    }
+    if (b.dataset.delmov) { if (!confirm('Apagar esta movimentação do estoque?')) return; S.mov = S.mov.filter(m => m.id !== b.dataset.delmov); marcarApagado('mov', b.dataset.delmov); await salvar(); return draw(); }
+    if (b.dataset.ped) {
+      const p = (S.pedidos || []).find(x => x.id === b.dataset.ped); if (!p) return;
+      if (b.dataset.pa === 'descartar') { if (!confirm('Descartar este pedido?')) return; p.status = 'descartado'; p._mudou = true; await salvar(); return draw(); }
+      const marca = /epson/i.test(p.marca) ? 'Epson' : /canon/i.test(p.marca) ? 'Canon' : /hp/i.test(p.marca) ? 'HP' : '';
+      window.__prefill = { origem: 'Site', modo: /local|visita|busca/i.test(p.atendimento || '') ? 'visita' : 'trouxe', pedidoId: p.id, cliente: { nome: p.nome, tel: p.telefone, endereco: p.bairro }, equip: { marca, modelo: String(p.modelo || '').replace(/^(Epson|Canon|HP Smart Tank|HP)\s*/i, '') }, defeito: [p.problema, p.detalhes].filter(Boolean).join(' · ') };
+      ir('#atendimento/novo');
+    }
+  };
+};
+
 telas.ajustes = sub => {
   const c = S.cfg;
   const campo = (k, rot, extra = '') => `<label class="f">${rot}<input name="${k}" value="${esc(c[k])}" ${extra}></label>`;
@@ -642,6 +738,10 @@ telas.ajustes = sub => {
     ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
     ${padHTML('padE', c.assinatura ? 'Assine de novo para trocar' : 'Assine aqui com o dedo ou a caneta')}
     <div class="btns" style="margin-top:10px"><button class="btn sec" id="limparE">Limpar</button><button class="btn" id="salvarE">Salvar assinatura</button></div></div>
+  <form class="card" id="fs"><h3>Sistema geral (Planilha Google)</h3><p class="muted" style="margin-top:-6px">Liga o app à planilha no seu Google Drive: os dados vão para lá sozinhos e o celular e o tablet ficam iguais. Os pedidos do site também chegam por ela.</p>
+    <div class="grid g2"><label class="f">Endereço do script (termina em /exec)<input name="url" inputmode="url" value="${esc(S.cfg.sync?.url)}" placeholder="https://script.google.com/macros/s/.../exec"></label><label class="f">Chave do app<input name="chave" value="${esc(S.cfg.sync?.chave)}" autocapitalize="characters"></label></div>
+    <p class="muted">${syncOn() ? (S.cfg.sync.erro ? `<span style="color:var(--bad)">Último envio falhou: ${esc(S.cfg.sync.erro)}</span>` : `✓ Ligado. Último envio: ${S.cfg.sync.ultimo ? new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'ainda não'}.`) : 'Ainda não ligado.'}</p>
+    <div class="btns"><button class="btn" type="submit">Salvar e enviar agora</button>${syncOn() ? '<button class="btn sec" type="button" id="desligar">Desligar</button>' : ''}</div></form>
   <form class="card" id="fg"><h3>Prazos de garantia</h3><p class="muted" style="margin-top:-6px">Já vêm pelo Código de Defesa do Consumidor: 90 dias para serviço, impressora (nova ou seminova) e peça, e 30 dias para tinta. Pode aumentar, mas não diminuir. Na impressora nova, a garantia do fabricante soma-se aos 90 dias.</p>
     <div class="grid g3">${[['servico', 'Manutenção / serviço'], ['nova', 'Impressora nova'], ['seminova', 'Impressora seminova'], ['peca', 'Peça'], ['tinta', 'Tinta'], ['outro', 'Outros itens']].map(([k, r]) => `<label class="f">${r} (dias)<input name="${k}" type="number" min="${GAR_MIN[k]}" inputmode="numeric" value="${esc((c.gar || GAR_PADRAO)[k])}"></label>`).join('')}</div>
     <label class="f" style="margin-top:12px">Garantia do fabricante (impressora nova)<input name="fabricante" value="${esc((c.gar || GAR_PADRAO).fabricante)}"></label>
@@ -655,6 +755,16 @@ telas.ajustes = sub => {
   <p class="muted" style="text-align:center">App de Manutenção · versão 1</p>`;
   const f = $('#fc');
   f.onsubmit = async e => { e.preventDefault(); const fd = new FormData(f); for (const [k, v] of fd) S.cfg[k] = k === 'validade' ? (parseInt(v) || 7) : String(v).trim(); await salvar(); toast('Dados da empresa salvos.'); };
+  const fsync = $('#fs');
+  fsync.onsubmit = async e => {
+    e.preventDefault(); const url = fsync.url.value.trim(), ch = fsync.chave.value.trim().toUpperCase();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) return toast('O endereço precisa ser o do App da Web, terminando em /exec.');
+    if (!ch) return toast('Coloque a chave que está na aba Config da planilha.');
+    S.cfg.sync = { ...(S.cfg.sync || {}), url, chave: ch }; S.syncH = {}; await salvar(true);
+    toast('Enviando para a planilha…', 8000);
+    await sincronizar(true); render();
+  };
+  if ($('#desligar')) $('#desligar').onclick = async () => { if (!confirm('Desligar o envio para a planilha? Os dados continuam neste aparelho.')) return; S.cfg.sync = { url: '', chave: '' }; await salvar(true); render(); };
   const fg = $('#fg');
   fg.onsubmit = async e => {
     e.preventDefault(); const g = { ...GAR_PADRAO, ...(S.cfg.gar || {}) }; let ajustou = false;
@@ -753,11 +863,97 @@ document.addEventListener('visibilitychange', () => {
   else if (saiuEm && Date.now() - saiuEm > 5 * 60000) travar();
 });
 
+
+// ===== Sistema Geral: envia e recebe dados da Planilha Google (Apps Script) =====
+const ESTOQUE_CATS = ['Impressora nova', 'Impressora seminova', 'Tinta', 'Peça'];
+const hashTxt = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
+const hashRec = r => { const { atualizado, ...resto } = r; return hashTxt(JSON.stringify(resto)); };
+function marcarApagado(tipo, id) { (S.apagados = S.apagados || []).push({ tipo, id, quando: agora() }); delete (S.syncH || {})[id]; }
+const servTxt = o => P.servicos(o).map(x => x.servico).join('; ');
+const linhaOS = o => { const c = o.cliente || {}, e = o.equip || {}, r = reciboDe(o); return { id: o.id, num: o.num, data: o.data, status: o.status, origem: o.origem, modo: o.modo, cliente: c.nome, telefone: c.tel, cpf_cnpj: c.doc, endereco: c.endereco, impressora: e.impressora, marca: e.marca, modelo: e.modelo, serie: e.serie, defeito: o.defeito, servicos: servTxt(o), deslocamento: o.deslocamento, pecas: o.pecas, total: P.totalOS(o), orcamento_enviado: o.orcData, aprovado_em: o.aprovadoEm, concluido_em: o.concluidoEm, recibo_num: r ? r.num : '', garantia_ate: garAte(r), atualizado: o.atualizado, json: o }; };
+const linhaVenda = v => { const r = reciboDe(v); return { id: v.id, num: v.num, data: v.data, origem: v.origem, cliente: v.cliente?.nome, telefone: v.cliente?.tel, itens: v.itens.map(i => `${i.qtd}x ${i.desc || i.cat} (${i.cat})`).join('; '), total: totalVenda(v), pagamento: v.pagamento, recibo_num: r ? r.num : '', garantia_ate: garAte(r), atualizado: v.atualizado, json: v }; };
+const linhaRecibo = r => { const j = { ...r }; if (j.assinatura && j.assinatura.length > 40000) j.assinatura = null; return { id: r.id, num: r.num, data: r.data, tipo: r.tipo, referente: r.ref, cliente: r.cliente?.nome, telefone: r.cliente?.tel, total: r.total, pagamento: r.pagamento, garantia_ate: garAte(r), assinado: r.assinatura ? 'sim' : 'não', atualizado: r.atualizado, json: j }; };
+// Saídas de estoque geradas pelas vendas
+const movsDeVendas = () => S.vendas.flatMap(v => v.itens.map((i, k) => ESTOQUE_CATS.includes(i.cat) ? { id: `venda:${v.id}:${k}`, data: v.data, tipo: 'saida', categoria: i.cat, descricao: i.desc || i.cat, qtd: i.qtd, valor_unit: i.valor, origem: `Venda ${num(v.num)}`, obs: v.cliente?.nome || '' } : null).filter(Boolean));
+function saldoEstoque() {
+  const m = new Map();
+  [...(S.mov || []), ...movsDeVendas()].forEach(x => {
+    const k = x.categoria + '|' + String(x.descricao || '').trim().toLowerCase();
+    const a = m.get(k) || { categoria: x.categoria, descricao: String(x.descricao || '').trim(), saldo: 0, entradas: 0, saidas: 0, ult: '' };
+    const q = Number(x.qtd) || 0;
+    if (x.tipo === 'entrada') { a.saldo += q; a.entradas += q; } else if (x.tipo === 'saida') { a.saldo -= q; a.saidas += q; } else if (x.tipo === 'ajuste') a.saldo += q;
+    if ((x.data || '') > a.ult) a.ult = x.data; m.set(k, a);
+  });
+  return [...m.values()].sort((a, b) => a.categoria.localeCompare(b.categoria) || a.descricao.localeCompare(b.descricao));
+}
+let syncTimer = null, sincronizando = false;
+const syncOn = () => !!(S.cfg.sync && S.cfg.sync.url && S.cfg.sync.chave);
+function agendarSync() { if (!syncOn()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => sincronizar(), 3000); }
+async function chamarScript(corpo) {
+  const r = await fetch(S.cfg.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ chave: S.cfg.sync.chave, ...corpo }), redirect: 'follow' });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.erro === 'chave' ? 'Chave errada' : (j.erro || 'erro'));
+  return j.dados;
+}
+async function sincronizar(avisar) {
+  if (!syncOn() || sincronizando) return false;
+  if (!navigator.onLine) { if (avisar) toast('Sem internet. Envio quando a conexão voltar.'); return false; }
+  sincronizando = true;
+  try {
+    S.syncH = S.syncH || {};
+    const mudou = (lista) => lista.filter(r => { const h = hashRec(r); if (S.syncH[r.id] !== h) { r.atualizado = agora(); r._h = h; return true; } return false; });
+    const os = mudou(S.os), vs = mudou(S.vendas), rs = mudou(S.recibos), ms = mudou(S.mov || []);
+    const limpa = r => { const { _h, ...x } = r; return x; };
+    const corpo = { acao: 'sync', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))),
+      Estoque_Mov: [...ms.map(limpa), ...movsDeVendas()], Apagados: S.apagados || [], Metas: S.metasMudou ? S.metas : null, Pedidos: (S.pedidos || []).filter(p => p._mudou).map(p => ({ id: p.id, status: p.status, atendimento: p.atendimento || '' })) };
+    const dados = await chamarScript(corpo);
+    [...os, ...vs, ...rs, ...ms].forEach(r => { S.syncH[r.id] = r._h; delete r._h; });
+    S.apagados = []; S.metasMudou = false; (S.pedidos || []).forEach(p => delete p._mudou);
+    mesclar(dados);
+    S.cfg.sync.ultimo = agora(); S.cfg.sync.erro = '';
+    await salvar(true);
+    const v = (location.hash.slice(1) || 'inicio').split('/')[0];
+    if (['inicio', 'negocio', 'os', 'orcamentos', 'vendas', 'recibos', 'historico'].includes(v) && !document.querySelector('#main input:focus')) render();
+    if (avisar) toast('Dados enviados e atualizados.');
+    return true;
+  } catch (e) {
+    [...S.os, ...S.vendas, ...S.recibos, ...(S.mov || [])].forEach(r => delete r._h);
+    S.cfg.sync.erro = String(e.message || e); await salvar(true);
+    if (avisar) toast('Não consegui falar com a planilha: ' + S.cfg.sync.erro);
+    return false;
+  } finally { sincronizando = false; }
+}
+// Junta o que veio da planilha (outro aparelho) com o que está aqui. Vale o mais recente.
+function mesclar(d) {
+  if (!d) return;
+  const apagados = new Set((d.Apagados || []).map(a => a.id));
+  const junta = (local, remotos) => {
+    const mapa = new Map(local.map(x => [x.id, x]));
+    remotos.forEach(r => {
+      if (!r || !r.id || apagados.has(r.id)) return;
+      const l = mapa.get(r.id);
+      if (!l || String(r.atualizado || '') > String(l.atualizado || '')) {
+        if (l && l.fotos) r.fotos = l.fotos;
+        if (l && l.assinatura && !r.assinatura) r.assinatura = l.assinatura;
+        mapa.set(r.id, r); S.syncH[r.id] = hashRec(r);
+      }
+    });
+    return [...mapa.values()].filter(x => !apagados.has(x.id));
+  };
+  S.os = junta(S.os, d.OS || []); S.vendas = junta(S.vendas, d.Vendas || []); S.recibos = junta(S.recibos, d.Recibos || []);
+  S.mov = junta(S.mov || [], (d.Estoque_Mov || []).filter(m => !String(m.id).startsWith('venda:')).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
+  S.pedidos = (d.Pedidos_Site || []).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
+  if (!S.metasMudou && d.Metas && d.Metas.length) { const m = {}; d.Metas.forEach(x => { (m[x.mes] = m[x.mes] || {})[x.indicador] = Number(x.meta) || 0; }); S.metas = m; }
+  S.seq.os = Math.max(S.seq.os, ...S.os.map(o => o.num || 0)); S.seq.venda = Math.max(S.seq.venda, ...S.vendas.map(v => v.num || 0)); S.seq.recibo = Math.max(S.seq.recibo, ...S.recibos.map(r => r.num || 0));
+}
+window.addEventListener('online', () => agendarSync());
+document.addEventListener('visibilitychange', () => { if (!document.hidden && syncOn()) agendarSync(); });
+
 // ===== Navegação =====
 function render() {
   const [v, a, b] = (location.hash.slice(1) || 'inicio').split('/').map(decodeURIComponent);
   main().onclick = null; window.scrollTo(0, 0);
-  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico' }[v] || (v === 'inicio' ? 'inicio' : '');
+  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
   $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.n === navSel));
   if (v === 'os' && a) return telas.os_det(a);
   if (v === 'atendimento') return telas.atendimento(a || 'novo', b);
@@ -766,6 +962,7 @@ function render() {
   if (v === 'recibo' && a) return telas.recibo_det(a, b === 'novo');
   if (v === 'cliente') return telas.cliente(a);
   if (v === 'historico') return telas.historico(a);
+  if (v === 'negocio') return telas.negocio();
   if (v === 'ajustes') return telas.ajustes(a);
   (telas[v] || telas.inicio)();
 }
@@ -776,6 +973,7 @@ window.addEventListener('hashchange', render);
   travar();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
+  if (syncOn()) sincronizar();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 })();
 window.BIE_APP = { get S() { return S; } };

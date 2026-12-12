@@ -121,6 +121,10 @@ body.locked{overflow:hidden}
 .ft img{width:100%;height:100%;object-fit:cover}
 .ft.add{border:2px dashed var(--line);color:var(--navy);font-weight:700;font-size:14px}
 .foto-full{position:fixed;inset:0;z-index:90;background:rgba(5,12,24,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px}
+.bars{display:grid;gap:8px}.bar{display:grid;grid-template-columns:minmax(70px,30%) 1fr auto;gap:10px;align-items:center;font-size:14px}
+.bar span{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar div{background:#eef3f8;border-radius:6px;height:14px;overflow:hidden}.bar i{display:block;height:100%;background:var(--cy);border-radius:6px}.bar b{color:var(--navy);white-space:nowrap}
+.meta{margin:10px 0}.pbar{height:12px;background:#eef3f8;border-radius:8px;overflow:hidden}.pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--mg))}
+.chips button:disabled{opacity:.4}
 .foto-full img{max-width:100%;max-height:78vh;border-radius:10px}
 dialog#inst{border:0;border-radius:18px;padding:22px;width:min(420px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog#inst::backdrop{background:rgba(11,31,58,.6)}

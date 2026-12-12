@@ -1,6 +1,6 @@
 {
   "name": "Bulk Ink Express · App de Manutenção",
-  "short_name": "BIE Gestão",
+  "short_name": "BIE Manutenção",
   "description": "Checklist, OS, orçamentos, vendas e recibos da Bulk Ink Express",
   "lang": "pt-BR",
   "id": "./",
@@ -11,8 +11,23 @@
   "background_color": "#eef3f8",
   "theme_color": "#0B1F3A",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

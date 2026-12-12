@@ -24,7 +24,7 @@ const MODELOS = {
   HP: ['Smart Tank 500', 'Smart Tank 510', 'Smart Tank 512', 'Smart Tank 514', 'Smart Tank 515', 'Smart Tank 517', 'Smart Tank 519', 'Smart Tank 530', 'Smart Tank 532', 'Smart Tank 580', 'Smart Tank 581', 'Smart Tank 585', 'Smart Tank 615', 'Smart Tank 617', 'Smart Tank 670', 'Smart Tank 720', 'Smart Tank 750', 'Smart Tank 790']
 };
 const TIPOS_IMP = ['Multifuncional de tanque', 'Impressora de tanque (só imprime)', 'Impressora de cartucho', 'Impressora com Bulk Ink'];
-const ORIGENS = ['Balcão / visita', 'Site', 'WhatsApp', 'Indicação', 'Instagram / Facebook', 'Outro'];
+const ORIGENS = ['Balcão / visita', 'Site', 'WhatsApp', 'Indicação', 'Instagram / Facebook', 'Locação', 'Outro'];
 const PAGTOS = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Outro'];
 const CATS = ['Impressora nova', 'Impressora seminova', 'Tinta', 'Peça', 'Serviço', 'Outro'];
 const ST = { aberta: 'Aberta', orcamento: 'Aguardando aprovação', aprovada: 'Em manutenção', concluida: 'Concluída', recusada: 'Recusada' };
@@ -80,7 +80,7 @@ const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce(
 const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
 const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
 
-const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
+const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], locacoes: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0, locacao: 0 }, backup: null });
 let S = PADRAO();
 async function carregar() {
   try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}); }
@@ -248,6 +248,7 @@ telas.inicio = () => {
       <button data-go="#atendimento/novo" style="background:linear-gradient(135deg,#00AEEF,#0077c8)">+ Novo atendimento<span>Checklist que vira OS</span></button>
       <button data-go="#atendimento/novo/orcamento" style="background:linear-gradient(135deg,#7a4fd6,#EC008C)">+ Novo orçamento<span>Para enviar ao cliente</span></button>
       <button data-go="#venda/nova" style="background:linear-gradient(135deg,#ff8a00,#EC008C)">+ Nova venda<span>Impressora, tinta, peça</span></button>
+      <button data-go="#locacoes" style="background:linear-gradient(135deg,#12a150,#0077c8)">Locação e planos<span>${locAtivas().length ? `${locAtivas().length} contrato(s) · ${brl(locAtivas().reduce((s, l) => s + totalLoc(l), 0))}/mês` : 'Impressoras locadas e contratos'}</span></button>
       <button data-go="#negocio" style="background:linear-gradient(135deg,#0B1F3A,#24406b)">Visão do negócio<span>${(S.pedidos || []).filter(p => p.status === 'novo').length ? `${(S.pedidos || []).filter(p => p.status === 'novo').length} pedido(s) novo(s) do site` : 'Indicadores, metas e estoque'}</span></button>
     </div>
     <div class="kpis">
@@ -570,6 +571,161 @@ telas.recibo_novo = (tipo, id) => {
   };
 };
 const msgRec = r => `Olá, ${primeiro(r.cliente.nome)}! Segue o seu recibo nº ${num(r.num)} da ${S.cfg.nome || 'Bulk Ink Express'}${r.total ? `, no valor de ${brl(r.total)}` : ''}.${garAte(r) ? ` Garantia até ${dBR(garAte(r))} (detalhes no recibo).` : (r.garantia ? ` Garantia: ${r.garantia}.` : '')}\n\nObrigado pela confiança!`;
+// ----- Impressoras locadas -----
+const TIPOS_EST = ['Empresa', 'Escritório', 'Escola', 'Clínica / consultório', 'Comércio / loja', 'Órgão público', 'Igreja / associação', 'Pessoa física', 'Outro'];
+const totalLoc = l => Number(l.valorFixo) || (l.impressoras || []).reduce((s, i) => s + (Number(i.valor) || 0), 0);
+// Modelos de contrato (valores do plano de operação; tudo pode ser mudado no cadastro)
+const PLANOS = [
+  { id: 'basica', nome: 'Locação Básica', mod: 'locacao', porImp: 119, prazo: 6, tinta: 'locatario', benef: 'Impressora EcoTank multifuncional (imprime, copia e digitaliza). Manutenção e troca da impressora inclusas. Tinta por conta do cliente, com preço especial.' },
+  { id: 'tinta', nome: 'Locação com Tinta', mod: 'locacao', porImp: 189, prazo: 6, tinta: 'inclusa', benef: 'Tudo da Locação Básica, mais 1 kit de tinta (4 cores) por mês por impressora.' },
+  { id: 'folha', nome: 'Locação por folha', mod: 'locacao', porImp: 99, prazo: 12, tinta: 'inclusa', franquia: 1000, excedente: 0.12, benef: 'Impressora, manutenção e tinta inclusas. A mensalidade cobre a franquia de páginas; o que passar é cobrado por folha, pela leitura do contador.' },
+  { id: 'casa', nome: 'Plano Casa', mod: 'manutencao', fixo: 29, prazo: 12, max: 1, benef: '1 limpeza preventiva a cada 4 meses, 10% de desconto em tintas e prioridade no atendimento.' },
+  { id: 'empresa', nome: 'Plano Empresa', mod: 'manutencao', porImp: 89, prazo: 12, benef: 'Visita preventiva mensal, mão de obra inclusa e atendimento em até 24 horas úteis. Peças cobradas à parte.' },
+  { id: 'escola', nome: 'Plano Escola', mod: 'manutencao', fixo: 249, prazo: 12, max: 3, benef: 'Até 3 impressoras. Visita preventiva mensal, mão de obra inclusa, atendimento em até 24 horas úteis e reforço antes das provas. Peças cobradas à parte.' }
+];
+const ehLoc = l => (l.modalidade || 'locacao') === 'locacao';
+const locAtivas = () => (S.locacoes || []).filter(l => l.status !== 'encerrada');
+const serieN = s => String(s || '').toUpperCase().replace(/\s/g, '');
+const osDaSerie = s => { const k = serieN(s); return k.length >= 3 ? porData(S.os.filter(o => serieN(o.equip?.serie) === k)) : []; };
+const locDaSerie = s => { const k = serieN(s); if (k.length < 3) return null; for (const l of S.locacoes || []) { const i = (l.impressoras || []).find(x => serieN(x.serie) === k); if (i) return { l, i }; } return null; };
+const impTxt = i => [i.tipo, i.marca, i.modelo].filter(Boolean).join(' · ');
+const msgContrato = l => `Olá, ${primeiro(l.resp || l.nome)}! Segue o contrato${l.plano ? ' do ' + l.plano : ehLoc(l) ? ' de locação' : ' do plano de manutenção'} nº ${num(l.num)} da ${S.cfg.nome || 'Bulk Ink Express'}: ${(l.impressoras || []).length} impressora(s), mensalidade de ${brl(totalLoc(l))}. Qualquer dúvida, estou à disposição.`;
+
+telas.locacoes = () => {
+  const ls = [...(S.locacoes || [])].sort((a, b) => (a.status === 'encerrada') - (b.status === 'encerrada') || String(a.nome).localeCompare(String(b.nome)));
+  const at = locAtivas(), nImp = at.reduce((s, l) => s + (l.impressoras || []).length, 0), mrr = at.reduce((s, l) => s + totalLoc(l), 0);
+  main().innerHTML = `<h2>Locação e planos</h2>
+    <div class="kpis"><div class="kpi"><span>Contratos ativos</span><b>${at.length}</b></div><div class="kpi"><span>Impressoras locadas</span><b>${nImp}</b></div><div class="kpi"><span>Receita mensal</span><b>${brl(mrr)}</b><span>soma das mensalidades</span></div></div>
+    <button class="btn big" data-go="#locacao/novo" style="width:100%;margin-bottom:14px">+ Novo contrato</button>
+    <div class="list">${ls.map(l => `<a class="item" href="#locacao/${l.id}"><div class="m"><b>${esc(l.nome || 'Sem nome')}</b><span>${esc(l.plano || (ehLoc(l) ? 'Locação' : 'Plano de manutenção'))} · ${esc(l.tipoEst || '')} · ${(l.impressoras || []).length} impressora(s)${l.vencDia ? ' · vence dia ' + esc(l.vencDia) : ''}</span>${l.status === 'encerrada' ? '<span class="tag t-recusada">Encerrada</span>' : l.contrato?.assinadoEm ? '<span class="tag t-concluida">Contrato assinado</span>' : '<span class="tag t-orcamento">Contrato não assinado</span>'}</div><div class="r">${brl(totalLoc(l))}<small style="display:block;color:var(--mut);font-weight:500">por mês</small></div></a>`).join('') || '<p class="empty">Nenhum contrato ainda. Toque em "+ Novo contrato" para cadastrar o cliente, as impressoras e escolher o plano.</p>'}</div>`;
+  $$('[data-go]').forEach(b => b.onclick = () => ir(b.dataset.go));
+};
+
+telas.locacao_form = id => {
+  const nova = id === 'novo', l = nova ? { tipoEst: 'Empresa', inicio: hoje(), prazoMeses: 12, vencDia: 10, tinta: 'inclusa', impressoras: [{ id: uid(), instalacao: hoje() }] } : (S.locacoes || []).find(x => x.id === id);
+  if (!l) return ir('#locacoes');
+  const imp = (i = {}) => `<div class="card imp" data-id="${esc(i.id || uid())}" style="background:#f7fafc;margin:10px 0"><div class="row" style="border:0;padding:0 0 6px"><b>Impressora</b><button type="button" class="linkbtn" data-delimp>remover</button></div><div class="grid g2">
+      <label class="f">Tipo<input name="p_tipo" list="dl-tipo" value="${esc(i.tipo)}" placeholder="Multifuncional de tanque"></label>
+      <label class="f">Marca<input name="p_marca" list="dl-marcas" value="${esc(i.marca)}" placeholder="Epson"></label>
+      <label class="f">Modelo<input name="p_modelo" value="${esc(i.modelo)}" placeholder="Ex.: L6270"></label>
+      <label class="f">Número de série<input name="p_serie" value="${esc(i.serie)}" autocapitalize="characters"></label>
+      <label class="f">Identificação / patrimônio<input name="p_pat" value="${esc(i.patrimonio)}" placeholder="Ex.: BIE-001 ou Recepção"></label>
+      <label class="f">Data de instalação<input name="p_inst" type="date" value="${esc(i.instalacao || hoje())}"></label>
+      <label class="f">Valor mensal desta impressora (R$)<input name="p_val" class="money" inputmode="decimal" value="${esc(mIn(i.valor))}"></label>
+      <label class="f">Contador na instalação (páginas)<input name="p_cont" type="number" min="0" inputmode="numeric" value="${esc(i.contador ?? '')}"></label></div></div>`;
+  main().innerHTML = `<h2>${nova ? 'Novo contrato' : 'Editar contrato ' + num(l.num)}</h2>
+  <form id="fl" autocomplete="off">
+    <div class="card"><h3>Modelo de contrato</h3><p class="muted" style="margin-top:-6px">Escolha um modelo para preencher os valores. Depois pode mudar o que quiser.</p>
+      <div class="planos">${PLANOS.map(p => `<button type="button" data-plano="${p.id}" aria-pressed="${l.plano === p.nome}"><b>${esc(p.nome)}</b><span>${p.fixo ? brl(p.fixo) + '/mês' + (p.max > 1 ? ` (até ${p.max})` : '') : brl(p.porImp) + '/mês por impressora'}</span><small>${p.mod === 'locacao' ? 'Locação' : 'Manutenção da impressora do cliente'}${p.franquia ? ` · ${p.franquia} folhas + ${brl(p.excedente)}/folha` : ''}</small></button>`).join('')}</div>
+      <input type="hidden" name="plano" value="${esc(l.plano || '')}">
+      <div class="grid g2" style="margin-top:12px"><label class="f">Tipo de contrato<select name="modalidade"><option value="locacao">Locação (a impressora é minha)</option><option value="manutencao" ${l.modalidade === 'manutencao' ? 'selected' : ''}>Plano de manutenção (a impressora é do cliente)</option></select></label>
+      <label class="f">Valor fixo do plano (deixe vazio para somar por impressora)<input name="valorFixo" class="money" inputmode="decimal" value="${esc(mIn(l.valorFixo))}"></label></div>
+      <label class="f" style="margin-top:12px">O que está incluso (sai no contrato)<textarea name="beneficios">${esc(l.beneficios)}</textarea></label></div>
+    <div class="card"><h3>Cliente (locatário)</h3><div class="grid g2">
+      <label class="f">Tipo de estabelecimento<select name="tipoEst">${TIPOS_EST.map(x => `<option ${x === l.tipoEst ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label class="f">Nome ou razão social *<input name="nome" required value="${esc(l.nome)}"></label>
+      <label class="f">CNPJ ou CPF<input name="doc" inputmode="numeric" value="${esc(l.doc)}"></label>
+      <label class="f">Responsável (quem assina)<input name="resp" value="${esc(l.resp)}"></label>
+      <label class="f">WhatsApp / telefone<input name="tel" type="tel" inputmode="tel" value="${esc(l.tel)}"></label>
+      <label class="f">E-mail<input name="email" type="email" inputmode="email" value="${esc(l.email)}"></label>
+      <label class="f" style="grid-column:1/-1">Endereço de instalação<input name="endereco" value="${esc(l.endereco)}"></label></div></div>
+    <div class="card"><h3>Impressoras</h3><div id="imps">${(l.impressoras || []).map(imp).join('')}</div><button type="button" class="btn sec" id="addImp">+ Impressora</button>
+      <datalist id="dl-tipo">${TIPOS_IMP.map(t => `<option value="${esc(t)}">`).join('')}</datalist><datalist id="dl-marcas">${MARCAS.map(m => `<option value="${m}">`).join('')}</datalist></div>
+    <div class="card"><h3>Condições do contrato</h3><div class="grid g2">
+      <label class="f">Início<input name="inicio" type="date" value="${esc(l.inicio)}"></label>
+      <label class="f">Prazo (meses)<input name="prazoMeses" type="number" min="1" inputmode="numeric" value="${esc(l.prazoMeses)}"></label>
+      <label class="f">Dia do vencimento<input name="vencDia" type="number" min="1" max="28" inputmode="numeric" value="${esc(l.vencDia)}"></label>
+      <label class="f">Tinta<select name="tinta"><option value="inclusa" ${l.tinta === 'inclusa' ? 'selected' : ''}>Inclusa na mensalidade (dentro da franquia)</option><option value="locatario" ${l.tinta === 'locatario' ? 'selected' : ''}>Por conta do cliente</option></select></label>
+      <label class="f">Franquia de páginas por mês (opcional)<input name="franquia" type="number" min="0" inputmode="numeric" value="${esc(l.franquia ?? '')}"></label>
+      <label class="f">Valor por página excedente (opcional)<input name="excedente" class="money" inputmode="decimal" value="${esc(mIn(l.excedente))}"></label>
+      <label class="f">Multa por cancelamento antecipado (opcional)<input name="multa" value="${esc(l.multa)}" placeholder="Ex.: 1 mensalidade"></label>
+      <label class="f">Situação<select name="status"><option value="ativa">Ativa</option><option value="encerrada" ${l.status === 'encerrada' ? 'selected' : ''}>Encerrada</option></select></label></div>
+      <label class="f" style="margin-top:12px">Cláusulas extras ou observações (saem no contrato)<textarea name="obs">${esc(l.obs)}</textarea></label></div>
+    <div class="tot"><span>Mensalidade</span><span id="tot">R$ 0,00</span></div><p class="muted" id="totc" style="text-align:right;margin-top:6px"></p>
+    <div class="sticky-save"><button class="btn big" type="submit">${nova ? 'Salvar contrato' : 'Salvar alterações'}</button></div>
+  </form>`;
+  const f = $('#fl'), box = $('#imps'); moneyBlur(f); telMask(f.tel);
+  $('#addImp').onclick = () => { box.insertAdjacentHTML('beforeend', imp({ id: uid(), instalacao: f.inicio.value || hoje() })); moneyBlur(box.lastElementChild); };
+  box.onclick = e => { if (e.target.dataset.delimp !== undefined && box.children.length > 1) { e.target.closest('.imp').remove(); calc(); } };
+  const lerImps = () => $$('.imp', box).map(c => { const v = n => c.querySelector(`[name=${n}]`).value.trim(); const ant = (l.impressoras || []).find(x => x.id === c.dataset.id) || {}; return { ...ant, id: c.dataset.id, tipo: v('p_tipo'), marca: v('p_marca'), modelo: v('p_modelo'), serie: v('p_serie').toUpperCase(), patrimonio: v('p_pat'), instalacao: v('p_inst'), valor: money(v('p_val')), contador: v('p_cont') === '' ? null : parseInt(v('p_cont')) }; }).filter(i => i.modelo || i.serie || i.marca || i.valor);
+  const calc = () => { const im = lerImps(), m = money(f.valorFixo.value) || im.reduce((s, i) => s + (Number(i.valor) || 0), 0), pr = parseInt(f.prazoMeses.value) || 0; $('#tot').textContent = brl(m) + ' por mês'; $('#totc').textContent = `${im.length} impressora(s) · ${pr} meses · total do contrato ${brl(m * pr)}${f.franquia.value ? ' + folhas excedentes' : ''}`; };
+  f.querySelector('.planos').onclick = e => {
+    const b = e.target.closest('[data-plano]'); if (!b) return; const p = PLANOS.find(x => x.id === b.dataset.plano);
+    $$('[data-plano]', f).forEach(x => x.setAttribute('aria-pressed', x === b)); f.plano.value = p.nome;
+    f.modalidade.value = p.mod; f.prazoMeses.value = p.prazo; f.valorFixo.value = p.fixo ? mIn(p.fixo) : ''; f.beneficios.value = p.benef;
+    if (p.tinta) f.tinta.value = p.tinta; f.franquia.value = p.franquia || ''; f.excedente.value = p.excedente ? mIn(p.excedente) : '';
+    $$('.imp', box).forEach(c => { c.querySelector('[name=p_val]').value = p.porImp ? mIn(p.porImp) : ''; });
+    if (p.max && $$('.imp', box).length > p.max) toast(`${p.nome}: até ${p.max} impressora(s).`);
+    calc(); toast(`Modelo ${p.nome} aplicado.`);
+  };
+  f.addEventListener('input', calc); calc();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const d = { tipoEst: f.tipoEst.value, nome: f.nome.value.trim(), doc: f.doc.value.trim(), resp: f.resp.value.trim(), tel: f.tel.value.trim(), email: f.email.value.trim(), endereco: f.endereco.value.trim(),
+      inicio: f.inicio.value || hoje(), prazoMeses: parseInt(f.prazoMeses.value) || 12, vencDia: Math.min(28, Math.max(1, parseInt(f.vencDia.value) || 10)), tinta: f.tinta.value,
+      franquia: f.franquia.value === '' ? null : parseInt(f.franquia.value), excedente: money(f.excedente.value), plano: f.plano.value, modalidade: f.modalidade.value, valorFixo: money(f.valorFixo.value), beneficios: f.beneficios.value.trim(), multa: f.multa.value.trim(), status: f.status.value, obs: f.obs.value.trim(), impressoras: lerImps() };
+    if (!d.nome) { toast('Coloque o nome do cliente.'); return; }
+    if (!d.impressoras.length) { toast('Cadastre pelo menos uma impressora.'); return; }
+    let alvo;
+    if (nova) { S.seq.locacao = (S.seq.locacao || 0) + 1; alvo = { id: uid(), num: S.seq.locacao, criado: agora(), ...d }; (S.locacoes = S.locacoes || []).push(alvo); }
+    else { alvo = Object.assign(l, d); }
+    await salvar(); toast('Contrato salvo.'); ir('#locacao/' + alvo.id);
+  };
+};
+
+telas.locacao_det = id => {
+  const l = (S.locacoes || []).find(x => x.id === id); if (!l) return ir('#locacoes');
+  const pdf = () => P.contratoLocacao(l, S.cfg, LOGO), arq = nomeArq('Contrato-locacao', l.num, l.nome), cli = { nome: l.resp || l.nome, tel: l.tel, email: l.email };
+  main().innerHTML = `<h2>${esc(l.nome)}</h2><p class="muted" style="margin-top:-8px">Contrato ${num(l.num)} · ${esc(l.plano || (ehLoc(l) ? 'Locação' : 'Plano de manutenção'))} · ${esc(l.tipoEst || '')}${l.status === 'encerrada' ? ' · <b>encerrada</b>' : ''}</p>
+    <div class="card"><div class="row"><span>CNPJ/CPF</span><span>${esc(l.doc || '-')}</span></div><div class="row"><span>Responsável</span><span>${esc(l.resp || '-')}</span></div>
+      ${l.tel ? `<div class="row"><span>WhatsApp</span><span><a href="${esc(waLink(l.tel, `Olá, ${primeiro(l.resp || l.nome)}! Aqui é da Bulk Ink Express.`))}" target="_blank" rel="noopener">${esc(l.tel)}</a></span></div>` : ''}
+      ${l.email ? `<div class="row"><span>E-mail</span><span>${esc(l.email)}</span></div>` : ''}<div class="row"><span>Endereço</span><span>${esc(l.endereco || '-')}</span></div>
+      <div class="row"><span>Início · prazo</span><span>${dBR(l.inicio)} · ${l.prazoMeses} meses</span></div><div class="row"><span>Vencimento</span><span>todo dia ${l.vencDia}</span></div>
+      <div class="row"><span>Tinta</span><span>${l.tinta === 'locatario' ? 'Por conta do cliente' : 'Inclusa'}${l.franquia ? ` · franquia ${Number(l.franquia).toLocaleString('pt-BR')} pág./mês` : ''}</span></div>
+      ${l.beneficios ? `<p style="margin:8px 0 0;font-size:14.5px">${esc(l.beneficios)}</p>` : ''}
+      <div class="tot" style="margin-top:10px"><span>Mensalidade</span><span>${brl(totalLoc(l))}</span></div><p class="muted" style="text-align:right;margin:6px 0 0">Total em ${l.prazoMeses} meses: ${brl(totalLoc(l) * (l.prazoMeses || 0))}</p></div>
+    <h3>Impressoras (${(l.impressoras || []).length})</h3>
+    ${(l.impressoras || []).map(i => { const os = osDaSerie(i.serie); return `<div class="card"><div class="row" style="border:0;padding:0 0 6px"><b>${esc(impTxt(i) || 'Impressora')}</b><b>${brl(i.valor)}</b></div>
+      <p class="muted" style="margin:0 0 8px">${i.serie ? 'Série ' + esc(i.serie) : 'Sem série'}${i.patrimonio ? ' · ' + esc(i.patrimonio) : ''}${i.instalacao ? ' · instalada em ' + dBR(i.instalacao) : ''}${i.contador != null ? ' · contador ' + i.contador : ''}</p>
+      <details ${os.length ? '' : ''}><summary class="muted">Manutenções desta impressora (${os.length})</summary>${os.length ? `<div class="list" style="margin-top:8px">${os.map(itemOS).join('')}</div>` : '<p class="muted">Nenhuma ainda.</p>'}</details>
+      <button class="btn sec" style="margin-top:10px;width:100%" data-osimp="${esc(i.id)}">+ Abrir manutenção desta impressora</button></div>`; }).join('')}
+    <div class="card"><h3>Contrato</h3>
+      ${l.contrato?.assinadoEm ? `<p style="margin-top:-4px">✓ Assinado pelo cliente em ${dBR(l.contrato.assinadoEm.slice(0, 10))}.</p>` : `<p class="muted" style="margin-top:-6px">${l.contrato?.data ? 'Gerado sem assinatura do cliente.' : 'Gere o contrato com os dados acima. O cliente pode assinar aqui no tablet.'}</p>`}
+      <div class="btns"><button class="btn" data-a="assinar">${l.contrato?.assinadoEm ? 'Assinar de novo' : 'Gerar e assinar contrato'}</button>${l.contrato?.data ? `<button class="btn sec" data-a="ver">${ICO.doc}Ver o PDF</button>` : `<button class="btn sec" data-a="semass">Gerar sem assinatura</button>`}</div>
+      ${l.contrato?.data ? `<div class="btns" style="margin-top:10px"><button class="btn wa" data-a="wa">${ICO.wa}Enviar por WhatsApp</button><button class="btn mail" data-a="mail">${ICO.mail}Enviar por e-mail</button></div>` : ''}
+      <p class="muted" style="margin-bottom:0">É um modelo padrão de contrato. Vale pedir para um advogado ou contador revisar uma vez.</p></div>
+    <div class="card" style="opacity:.75"><h3>Cobrança mensal <span class="tag t-aberta">Em breve</span></h3><p class="muted" style="margin:-4px 0 8px">Boletos por e-mail e WhatsApp. Vamos ligar quando tiver a primeira locação e o CNPJ, junto com um serviço emissor de boletos.</p>
+      <button class="btn sec" disabled style="width:100%">Gerar boleto do mês</button></div>
+    <div class="btns"><button class="btn sec" data-go="#locacao/${l.id}/editar">Editar</button><button class="btn bad" data-a="del">Excluir contrato</button></div>`;
+  main().onclick = async ev => {
+    const b = ev.target.closest('[data-a],[data-go],[data-osimp]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go);
+    if (b.dataset.osimp) { const i = l.impressoras.find(x => x.id === b.dataset.osimp); window.__prefill = { origem: 'Locação', modo: 'visita', cliente: { nome: l.nome, tel: l.tel, email: l.email, endereco: l.endereco, doc: l.doc }, equip: { impressora: i.tipo, marca: MARCAS.includes(i.marca) ? i.marca : (i.marca ? 'Outra' : ''), modelo: i.modelo, serie: i.serie }, defeito: '', obs: `Impressora locada (contrato ${num(l.num)})${i.patrimonio ? ' · ' + i.patrimonio : ''}` }; return ir('#atendimento/novo'); }
+    const a = b.dataset.a;
+    if (a === 'assinar') return ir('#contrato/' + l.id);
+    if (a === 'semass') { l.contrato = { data: hoje(), assinatura: null, assinadoEm: null }; await salvar(); toast('Contrato gerado.'); return telas.locacao_det(id); }
+    if (a === 'ver') abrirArquivo(pdf(), arq);
+    if (a === 'wa' || a === 'mail') { if (await enviar(a === 'wa' ? 'wa' : 'email', pdf(), arq, cli, msgContrato(l))) { (l.contrato.enviado = l.contrato.enviado || []).push({ q: agora(), via: a }); await salvar(); } }
+    if (a === 'del' && confirm(`Excluir o contrato de ${l.nome}?`)) { S.locacoes = S.locacoes.filter(x => x !== l); marcarApagado('locacao', l.id); await salvar(); ir('#locacoes'); }
+  };
+};
+
+telas.contrato = id => {
+  const l = (S.locacoes || []).find(x => x.id === id); if (!l) return ir('#locacoes');
+  main().innerHTML = `<h2>Contrato ${num(l.num)}${l.plano ? ' · ' + esc(l.plano) : ''}</h2>
+    <div class="card"><p style="margin-top:0">Cliente: <b>${esc(l.nome)}</b>${l.resp ? ` · assina: <b>${esc(l.resp)}</b>` : ''}</p><p class="muted">${(l.impressoras || []).length} impressora(s) · mensalidade ${brl(totalLoc(l))} · ${l.prazoMeses} meses a partir de ${dBR(l.inicio)}.</p>
+      <button class="btn sec" id="prev" style="width:100%">${ICO.doc}Ler o contrato antes de assinar</button></div>
+    <div class="card"><h3>Assinatura do cliente</h3>${padHTML('pad', 'O cliente assina aqui com o dedo')}<div class="btns" style="margin-top:10px"><button type="button" class="btn sec" id="limpar">Limpar</button></div></div>
+    <button class="btn big ok" id="ok" style="width:100%">Assinar e gerar contrato</button>`;
+  const pad = assinaturaPad($('#pad'));
+  $('#limpar').onclick = () => pad.limpar();
+  $('#prev').onclick = () => abrirArquivo(P.contratoLocacao({ ...l, contrato: { data: hoje() } }, S.cfg, LOGO), nomeArq('Contrato-locacao', l.num, l.nome));
+  $('#ok').onclick = async () => {
+    if (pad.vazio()) { toast('Falta a assinatura do cliente.'); return; }
+    l.contrato = { data: hoje(), assinatura: pad.png(), assinadoEm: agora() };
+    await salvar(); toast('Contrato assinado.'); ir('#locacao/' + l.id);
+  };
+};
+
 // ----- Avaliação do cliente -----
 const estrelas = n => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n));
 const avalDe = r => (S.avaliacoes || []).find(a => a.recibo_id === r.id);
@@ -628,14 +784,16 @@ function buscaHist(q) {
   const bate = (c = {}, e = {}) => (c.nome || '').toLowerCase().includes(ql) || (qd.length >= 3 && (digitos(c.doc).includes(qd) || digitos(c.tel).includes(qd))) ||
     (qs.length >= 3 && (e.serie || '').toUpperCase().replace(/\s/g, '').includes(qs)) || (ql.length >= 3 && (e.modelo || '').toLowerCase().includes(ql));
   const os = porData(S.os.filter(o => bate(o.cliente, o.equip))), vs = porData(S.vendas.filter(v => bate(v.cliente, v.equip)));
-  if (!os.length && !vs.length) return '<p class="empty">Nada encontrado. Tente só uma parte do nome, do CPF ou da série.</p>';
+  const lcs = (S.locacoes || []).filter(l => (l.nome || '').toLowerCase().includes(ql) || (qd.length >= 3 && (digitos(l.doc).includes(qd) || digitos(l.tel).includes(qd))) || (qs.length >= 3 && (l.impressoras || []).some(i => serieN(i.serie).includes(qs) || serieN(i.patrimonio).includes(qs))));
+  const htmlLoc = lcs.length ? `<h3 style="margin-top:6px">Impressoras locadas (${lcs.length})</h3><div class="list">${lcs.map(l => `<a class="item" href="#locacao/${l.id}"><div class="m"><b>Contrato ${num(l.num)} · ${esc(l.nome)}</b><span>${esc((l.impressoras || []).map(i => [impTxt(i), i.serie && 'série ' + i.serie].filter(Boolean).join(' · ')).join(' | '))}</span></div><div class="r">${brl(totalLoc(l))}</div></a>`).join('')}</div>` : '';
+  if (!os.length && !vs.length) return htmlLoc || '<p class="empty">Nada encontrado. Tente só uma parte do nome, do CPF ou da série.</p>';
   const card = o => {
     const sv = P.servicos(o);
     return `<a class="item" href="#os/${o.id}" style="align-items:flex-start"><div class="m"><b>${dBR(o.data)} · OS ${num(o.num)} · ${esc(o.cliente?.nome || '')}</b>
       <span>${esc(equipTxt(o.equip))}${o.equip?.serie ? ' · série ' + esc(o.equip.serie) : ''}</span>
       <span style="white-space:normal;color:#1a1a1a;margin-top:4px">${sv.length ? sv.map(x => '• ' + esc(x.servico)).join('<br>') : esc(o.defeito || 'Sem serviço marcado')}</span>${contaFotos(o) ? `<span>${contaFotos(o)}</span>` : ''}${garTag(reciboDe(o))}${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`;
   };
-  return `${os.length ? `<h3 style="margin-top:6px">Manutenções (${os.length})</h3><div class="list">${os.map(card).join('')}</div>` : ''}
+  return `${htmlLoc}${os.length ? `<h3 style="margin-top:6px">Manutenções (${os.length})</h3><div class="list">${os.map(card).join('')}</div>` : ''}
     ${vs.length ? `<h3 style="margin-top:18px">Vendas (${vs.length})</h3><div class="list">${vs.map(v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>${dBR(v.data)} · Venda ${num(v.num)} · ${esc(v.cliente?.nome || '')}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))}${v.equip?.serie ? ' · série ' + esc(v.equip.serie) : ''}</span>${garTag(reciboDe(v))}</div><div class="r">${brl(totalVenda(v))}</div></a>`).join('')}</div>` : ''}`;
 }
 telas.historico = q0 => {
@@ -742,6 +900,7 @@ telas.negocio = () => {
         <div class="kpi"><span>Manutenções</span><b>${servR.length}</b><span>concluídas</span></div>
         <div class="kpi"><span>Vendas</span><b>${vendR.length}</b><span>no mês</span></div>
         <div class="kpi"><span>Ticket médio</span><b>${brl(recM.length ? fat / recM.length : 0)}</b></div>
+        <div class="kpi"><span>Locações ativas</span><b>${locAtivas().length}</b><span>${brl(locAtivas().reduce((s, l) => s + totalLoc(l), 0))} por mês</span></div>
         <div class="kpi"><span>Orçamentos aprovados</span><b>${enviados.length ? Math.round(aprov.length / enviados.length * 100) + '%' : '-'}</b><span>${aprov.length} de ${enviados.length}</span></div>
       </div>
       <div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">Metas de ${esc(nomeMes(mes))}</h3><button class="btn sec" data-a="metas" style="min-height:38px;padding:8px 14px">Editar metas</button></div>
@@ -979,6 +1138,7 @@ function marcarApagado(tipo, id) { (S.apagados = S.apagados || []).push({ tipo, 
 const servTxt = o => P.servicos(o).map(x => x.servico).join('; ');
 const linhaOS = o => { const c = o.cliente || {}, e = o.equip || {}, r = reciboDe(o); return { id: o.id, num: o.num, data: o.data, status: o.status, origem: o.origem, modo: o.modo, cliente: c.nome, telefone: c.tel, cpf_cnpj: c.doc, endereco: c.endereco, impressora: e.impressora, marca: e.marca, modelo: e.modelo, serie: e.serie, defeito: o.defeito, servicos: servTxt(o), deslocamento: o.deslocamento, pecas: o.pecas, total: P.totalOS(o), orcamento_enviado: o.orcData, aprovado_em: o.aprovadoEm, concluido_em: o.concluidoEm, recibo_num: r ? r.num : '', garantia_ate: garAte(r), atualizado: o.atualizado, json: o }; };
 const linhaVenda = v => { const r = reciboDe(v); return { id: v.id, num: v.num, data: v.data, origem: v.origem, cliente: v.cliente?.nome, telefone: v.cliente?.tel, itens: v.itens.map(i => `${i.qtd}x ${i.desc || i.cat} (${i.cat})`).join('; '), total: totalVenda(v), pagamento: v.pagamento, recibo_num: r ? r.num : '', garantia_ate: garAte(r), atualizado: v.atualizado, json: v }; };
+const linhaLocacao = l => { const j = { ...l }; if (j.contrato && j.contrato.assinatura && j.contrato.assinatura.length > 40000) j.contrato = { ...j.contrato, assinatura: null }; return { id: l.id, num: l.num, status: l.status || 'ativa', tipo_estabelecimento: l.tipoEst, cliente: l.nome, cpf_cnpj: l.doc, responsavel: l.resp, telefone: l.tel, email: l.email, endereco: l.endereco, impressoras: (l.impressoras || []).map(i => `${impTxt(i)}${i.serie ? ' (série ' + i.serie + ')' : ''}${i.patrimonio ? ' [' + i.patrimonio + ']' : ''}: ${brl(i.valor)}`).join('; '), qtd_impressoras: (l.impressoras || []).length, valor_mensal: totalLoc(l), inicio: l.inicio, prazo_meses: l.prazoMeses, vencimento_dia: l.vencDia, contrato_assinado: l.contrato?.assinadoEm ? 'sim' : 'não', atualizado: l.atualizado, json: j }; };
 const linhaRecibo = r => { const j = { ...r }; if (j.assinatura && j.assinatura.length > 40000) j.assinatura = null; return { id: r.id, num: r.num, data: r.data, tipo: r.tipo, referente: r.ref, cliente: r.cliente?.nome, telefone: r.cliente?.tel, total: r.total, pagamento: r.pagamento, garantia_ate: garAte(r), assinado: r.assinatura ? 'sim' : 'não', atualizado: r.atualizado, json: j }; };
 // Saídas de estoque geradas pelas vendas
 const MARCAS = ['Epson', 'Canon', 'HP', 'Brother'];
@@ -1018,19 +1178,19 @@ async function sincronizar(avisar) {
   try {
     S.syncH = S.syncH || {};
     const mudou = (lista) => lista.filter(r => { const h = hashRec(r); if (S.syncH[r.id] !== h) { r.atualizado = agora(); r._h = h; return true; } return false; });
-    const os = mudou(S.os), vs = mudou(S.vendas), rs = mudou(S.recibos), ms = mudou(S.mov || []);
+    const os = mudou(S.os), vs = mudou(S.vendas), rs = mudou(S.recibos), ms = mudou(S.mov || []), ls = mudou(S.locacoes || []);
     const limpa = r => { const { _h, ...x } = r; return x; };
-    const corpo = { acao: 'sync', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))),
+    const corpo = { acao: 'sync', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))), Locacoes: ls.map(l => linhaLocacao(limpa(l))),
       Estoque_Mov: [...ms.map(limpa), ...movsDeVendas()], Apagados: S.apagados || [], Metas: S.metasMudou ? S.metas : null, Avaliacoes: (S.avaliacoes || []).filter(a => a._env).map(({ _env, ...a }) => a), Pedidos: (S.pedidos || []).filter(p => p._mudou).map(p => ({ id: p.id, status: p.status, atendimento: p.atendimento || '' })) };
     const dados = await chamarScript(corpo);
-    [...os, ...vs, ...rs, ...ms].forEach(r => { S.syncH[r.id] = r._h; delete r._h; });
+    [...os, ...vs, ...rs, ...ms, ...ls].forEach(r => { S.syncH[r.id] = r._h; delete r._h; });
     (S.avaliacoes || []).forEach(a => delete a._env);
     S.apagados = []; S.metasMudou = false; (S.pedidos || []).forEach(p => delete p._mudou);
     mesclar(dados);
     S.cfg.sync.ultimo = agora(); S.cfg.sync.erro = '';
     await salvar(true);
     const v = (location.hash.slice(1) || 'inicio').split('/')[0];
-    if (['inicio', 'negocio', 'os', 'orcamentos', 'vendas', 'recibos', 'historico'].includes(v) && !document.querySelector('#main input:focus')) render();
+    if (['inicio', 'negocio', 'os', 'orcamentos', 'vendas', 'recibos', 'historico', 'locacoes'].includes(v) && !document.querySelector('#main input:focus')) render();
     if (avisar) toast('Dados enviados e atualizados.');
     return true;
   } catch (e) {
@@ -1057,6 +1217,8 @@ function mesclar(d) {
     });
     return [...mapa.values()].filter(x => !apagados.has(x.id));
   };
+  S.locacoes = junta(S.locacoes || [], d.Locacoes || []).map(l => { const loc0 = l.contrato && !l.contrato.assinatura && (S.locacoes || []).find(x => x.id === l.id && x.contrato?.assinatura); return loc0 ? { ...l, contrato: { ...l.contrato, assinatura: loc0.contrato.assinatura } } : l; });
+  S.seq.locacao = Math.max(S.seq.locacao || 0, ...S.locacoes.map(l => l.num || 0));
   S.os = junta(S.os, d.OS || []); S.vendas = junta(S.vendas, d.Vendas || []); S.recibos = junta(S.recibos, d.Recibos || []);
   S.mov = junta(S.mov || [], (d.Estoque_Mov || []).filter(m => !String(m.id).startsWith('venda:')).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
   S.pedidos = (d.Pedidos_Site || []).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
@@ -1081,7 +1243,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && sy
 function render() {
   const [v, a, b] = (location.hash.slice(1) || 'inicio').split('/').map(decodeURIComponent);
   main().onclick = null; window.scrollTo(0, 0);
-  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
+  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio', locacoes: 'inicio', locacao: 'inicio', contrato: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
   $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.n === navSel));
   if (v === 'os' && a) return telas.os_det(a);
   if (v === 'atendimento') return telas.atendimento(a || 'novo', b);
@@ -1091,6 +1253,8 @@ function render() {
   if (v === 'cliente') return telas.cliente(a);
   if (v === 'historico') return telas.historico(a);
   if (v === 'negocio') return telas.negocio();
+  if (v === 'locacao') return a === 'novo' ? telas.locacao_form('novo') : b === 'editar' ? telas.locacao_form(a) : telas.locacao_det(a);
+  if (v === 'contrato' && a) return telas.contrato(a);
   if (v === 'ajustes') return telas.ajustes(a);
   (telas[v] || telas.inicio)();
 }

@@ -18,10 +18,11 @@ const ABAS = {
   Estoque_Mov: ['id', 'data', 'tipo', 'categoria', 'descricao', 'qtd', 'valor_unit', 'origem', 'obs', 'atualizado', 'marca', 'modelo', 'cor', 'subcat'],
   Pedidos_Site: ['id', 'recebido', 'nome', 'telefone', 'bairro', 'marca', 'modelo', 'problema', 'detalhes', 'periodo', 'atendimento', 'status'],
   Metas: ['mes', 'indicador', 'meta'],
+  Locacoes: ['id', 'num', 'status', 'tipo_estabelecimento', 'cliente', 'cpf_cnpj', 'responsavel', 'telefone', 'email', 'endereco', 'impressoras', 'qtd_impressoras', 'valor_mensal', 'inicio', 'prazo_meses', 'vencimento_dia', 'contrato_assinado', 'atualizado', 'json'],
   Avaliacoes: ['id', 'recebido', 'recibo_id', 'referente', 'cliente', 'nota', 'comentario', 'origem'],
   Apagados: ['id', 'tipo', 'quando']
 };
-const COM_JSON = ['OS', 'Vendas', 'Recibos'];
+const COM_JSON = ['OS', 'Vendas', 'Recibos', 'Locacoes'];
 
 function configurar() {
   const ss = SpreadsheetApp.getActive();
@@ -59,7 +60,7 @@ function doPost(e) {
     if (d.acao === 'avaliacao') return saida(novaAvaliacao(d.avaliacao || {}));
     if (d.chave !== chave()) return saida({ ok: false, erro: 'chave' });
     if (d.acao === 'sync') {
-      ['OS', 'Vendas', 'Recibos', 'Estoque_Mov'].forEach(aba => { if (d[aba] && d[aba].length) gravar(aba, d[aba]); });
+      ['OS', 'Vendas', 'Recibos', 'Estoque_Mov', 'Locacoes'].forEach(aba => { if (d[aba] && d[aba].length) gravar(aba, d[aba]); });
       if (d.Apagados && d.Apagados.length) apagar(d.Apagados);
       if (d.Metas) gravarMetas(d.Metas);
       if (d.Avaliacoes && d.Avaliacoes.length) gravar('Avaliacoes', d.Avaliacoes);
@@ -88,7 +89,7 @@ const valor = v => v === undefined || v === null ? '' : (typeof v === 'object' ?
 
 function apagar(lista) {
   const ss = SpreadsheetApp.getActive(), ap = ss.getSheetByName('Apagados');
-  const mapa = { os: 'OS', venda: 'Vendas', recibo: 'Recibos', mov: 'Estoque_Mov' };
+  const mapa = { os: 'OS', venda: 'Vendas', recibo: 'Recibos', mov: 'Estoque_Mov', locacao: 'Locacoes' };
   lista.forEach(a => {
     const aba = mapa[a.tipo]; if (!aba) return;
     removerLinhas(aba, id => id === a.id);

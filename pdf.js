@@ -426,5 +426,62 @@ function recibo(rec, cfg, logo) {
   return P.blob();
 }
 
-window.BIE_PDF = { checklist, orcamento, ordemServico, recibo, CK, servicos, totalOS, brl, dataBR, extenso, num, equipTxt };
+function contratoLocacao(l, cfg, logo) {
+  const P = new Doc(cfg, logo);
+  const imps = l.impressoras || [], total = Number(l.valorFixo) || soma(imps.map(i => i.valor)), ct = l.contrato || {}, dt = ct.data || l.inicio;
+  const loc = (l.modalidade || 'locacao') === 'locacao', A = loc ? 'LOCADORA' : 'CONTRATADA', B = loc ? 'LOCATÁRIO' : 'CONTRATANTE', meses = l.prazoMeses || 12;
+  P.titulo(loc ? 'Contrato de Locação' : 'Contrato de Manutenção', [`Nº ${num(l.num)}`, `Data: ${dataBR(dt)}`], (l.plano ? l.plano + ' · ' : '') + (loc ? 'Locação de impressoras com manutenção' : 'Plano de manutenção preventiva e corretiva'));
+  P.secao(1, 'Partes');
+  P.campos([[[loc ? 'Locadora' : 'Contratada', cfg.nome || 'Bulk Ink Express', 1.4], ['CNPJ', cfg.cnpj || '', 1]],
+            [['Endereço', [cfg.endereco, cfg.cidade].filter(Boolean).join(' · '), 1.4], ['WhatsApp', cfg.tel, 1]]]);
+  P.campos([[[loc ? 'Locatário' : 'Contratante', l.nome, 1.4], ['CNPJ/CPF', l.doc, 1]],
+            [['Tipo', l.tipoEst, 0.8], ['Responsável', l.resp, 1.1], ['Telefone', l.tel, 0.9]],
+            [['E-mail', l.email, 1], ['Endereço', l.endereco, 1.5]]]);
+  P.secao(2, loc ? 'Equipamentos locados' : 'Impressoras atendidas');
+  P.tabela([{ t: 'Equipamento', w: 70 }, { t: 'Série / identificação', w: 52 }, { t: loc ? 'Instalação' : 'Início', w: 28, a: 'r' }, { t: 'Mensal', w: 36, a: 'r' }],
+    imps.map(i => [{ t: [i.marca, i.modelo].filter(Boolean).join(' ') || 'Impressora', b: 1, s: i.tipo || '' }, { t: i.serie || '-', s: [i.patrimonio, i.contador != null ? 'contador inicial ' + i.contador : ''].filter(Boolean).join(' · ') }, dataBR(i.instalacao), l.valorFixo ? 'no plano' : brl(i.valor)]));
+  P.secao(3, 'Valores e prazo');
+  const lin = [['Início', dataBR(l.inicio)], ['Prazo', `${meses} meses · ${imps.length} impressora(s)`], ['Vencimento', `todo dia ${l.vencDia || 10}`]];
+  if (l.franquia) lin.push(['Franquia', `${Number(l.franquia).toLocaleString('pt-BR')} páginas por mês`]);
+  if (l.franquia && l.excedente) lin.push(['Página excedente', brl(l.excedente)]);
+  lin.push(['Total do contrato', `${brl(total * meses)}${l.franquia ? ' + excedentes' : ''}`]);
+  P.totais(lin, brl(total), 'VALOR MENSAL');
+  if (l.beneficios) P.quadro(l.beneficios, 'O que está incluso');
+  P.secao(4, 'Cláusulas');
+  const tinta = l.tinta === 'locatario'
+    ? `Tinta e papel: são por conta do ${B}. Usar somente tinta original ou indicada pela ${A}; defeito causado por tinta não indicada não é coberto.`
+    : `Tinta: a tinta é fornecida pela ${A} e está inclusa na mensalidade${l.franquia ? ', dentro da franquia mensal' : ''}. O papel é por conta do ${B}.`;
+  const folha = l.franquia ? ` A mensalidade cobre até ${Number(l.franquia).toLocaleString('pt-BR')} páginas por mês, somando todas as impressoras. As páginas além da franquia${l.excedente ? ` são cobradas a ${brl(l.excedente)} cada` : ' são cobradas à parte'}, pela leitura do contador feita pela ${A} no fim de cada mês.` : '';
+  const cl = loc ? [
+    `Objeto: a ${A} aluga ao ${B} os equipamentos listados acima, que continuam sendo propriedade da ${A}.`,
+    `Prazo: ${meses} meses a partir de ${dataBR(l.inicio)}. Ao final, renova-se automaticamente por períodos iguais, salvo aviso por escrito de qualquer das partes com 30 dias de antecedência.`,
+    `Pagamento: o ${B} paga ${brl(total)} (${extenso(total)}) por mês, até o dia ${l.vencDia || 10}, por Pix ou boleto. O primeiro mês é pago na instalação. Em caso de atraso: multa de 2% e juros de 1% ao mês.${folha}`,
+    `Manutenção: a manutenção preventiva e corretiva é feita pela ${A}, sem custo extra. Defeito por uso normal: conserto ou troca do equipamento por outro equivalente em até 24 horas úteis após o chamado.`,
+    tinta,
+    `Cuidados: o ${B} deve usar os equipamentos corretamente, mantê-los no endereço de instalação e não pode emprestar, sublocar, abrir ou mandar consertar por terceiros. Danos por mau uso, queda, líquidos, tensão errada ou furto são cobrados à parte.`,
+    `Devolução: ao fim do contrato, os equipamentos são devolvidos no mesmo estado, salvo o desgaste natural do uso. A ${A} retira os equipamentos no endereço de instalação.`,
+    `Cancelamento: qualquer parte pode cancelar com aviso de 30 dias.${l.multa ? ` Cancelamento antes do fim do prazo pelo ${B}: multa de ${l.multa}.` : ''} Falta de pagamento por mais de 30 dias permite à ${A} retirar os equipamentos.`
+  ] : [
+    `Objeto: a ${A} presta manutenção preventiva e corretiva nas impressoras do ${B} listadas acima, que continuam sendo do ${B}.`,
+    `Prazo: ${meses} meses a partir de ${dataBR(l.inicio)}. Ao final, renova-se automaticamente por períodos iguais, salvo aviso por escrito de qualquer das partes com 30 dias de antecedência.`,
+    `Pagamento: o ${B} paga ${brl(total)} (${extenso(total)}) por mês, até o dia ${l.vencDia || 10}, por Pix ou boleto. Em caso de atraso: multa de 2% e juros de 1% ao mês. Com mais de 30 dias de atraso, o atendimento fica suspenso até a regularização.`,
+    `Atendimento: a mão de obra dos serviços do plano está inclusa. Peças, tintas e consertos de danos por mau uso, queda, líquidos ou tensão errada são orçados e cobrados à parte, só com aprovação do ${B}.`,
+    `Garantia: os serviços feitos têm garantia de 90 dias, conforme o Código de Defesa do Consumidor.`,
+    `Cancelamento: qualquer parte pode cancelar com aviso de 30 dias.${l.multa ? ` Cancelamento antes do fim do prazo pelo ${B}: multa de ${l.multa}.` : ''}`
+  ];
+  cl.push(...(l.obs ? [`Condições extras: ${l.obs}`] : []), `Foro: fica eleito o foro da comarca de ${cfg.cidade || 'São Luís - MA'} para resolver qualquer questão deste contrato.`);
+  cl.forEach((c, i) => {
+    P.font(8.5, false, '#1a1a1a');
+    const txt = `${i + 1}. ${c}`, linhas = P.doc.splitTextToSize(t(txt), CW);
+    P.garante(linhas.length * 3.6 + 1.2); P.font(8.5, false, '#1a1a1a');
+    P.doc.text(linhas, ML, P.y + 2.8); P.y += linhas.length * 3.6 + 1.2;
+  });
+  P.y += 1;
+  P.font(9, false).text(t(`${cfg.cidade || 'São Luís - MA'}, ${dataExtenso(dt)}.`), ML, P.y + 3); P.y += 5;
+  P.assinaturas([{ ...assinaturaEmpresa(cfg), rot: `${A} · ${cfg.nome || 'Bulk Ink Express'}` }, { img: ct.assinatura || null, rot: B, sub: [l.resp, l.nome].filter(Boolean).join(' · ') + (ct.assinadoEm ? ' · assinado digitalmente' : '') }]);
+  P.rodape(MARCA);
+  return P.blob();
+}
+
+window.BIE_PDF = { checklist, orcamento, ordemServico, recibo, contratoLocacao, CK, servicos, totalOS, brl, dataBR, extenso, num, equipTxt };
 })();

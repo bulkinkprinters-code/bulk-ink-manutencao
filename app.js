@@ -37,6 +37,33 @@ const DB = {
   async get(k) { const db = await this.abrir(); return new Promise((ok, erro) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => erro(q.error); }); },
   async set(k, v) { const db = await this.abrir(); return new Promise((ok, erro) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => ok(); tx.onerror = () => erro(tx.error); }); }
 };
+
+// ===== Fotos do equipamento (antes/depois): ficam só no aparelho, separadas dos outros dados =====
+const FOTO = { get: id => DB.get('foto:' + id), set: (id, d) => DB.set('foto:' + id, d), del: async id => { const db = await DB.abrir(); return new Promise(ok => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete('foto:' + id); tx.oncomplete = ok; tx.onerror = ok; }); } };
+// Diminui a foto (máx. 1280 px, JPEG) e grava data/hora e nº da OS no canto, para controle.
+function prepararFoto(file, legenda) {
+  return new Promise((ok, erro) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const max = 1280, k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+      const fs = Math.max(16, Math.round(c.width / 38)); g.font = `600 ${fs}px system-ui, sans-serif`;
+      const tw = g.measureText(legenda).width, pad = fs * 0.5;
+      g.fillStyle = 'rgba(11,31,58,.78)'; g.fillRect(0, c.height - fs - pad * 2, tw + pad * 2, fs + pad * 2);
+      g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(legenda, pad, c.height - pad - fs / 2);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); erro(new Error('foto')); };
+    img.src = url;
+  });
+}
+const contaFotos = o => { const f = o.fotos || [], a = f.filter(x => x.tipo === 'antes').length, d = f.length - a; return f.length ? `Fotos: ${a} antes, ${d} depois` : ''; };
+function verFoto(src) {
+  const el = document.createElement('div'); el.className = 'foto-full'; el.innerHTML = `<img src="${src}" alt="Foto do equipamento"><button class="btn" type="button">Fechar</button>`;
+  el.onclick = () => el.remove(); document.body.appendChild(el);
+}
+
 const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', garantia: '90 dias', garantiaVenda: '90 dias', validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], seq: { os: 0, venda: 0, recibo: 0 }, backup: null });
 let S = PADRAO();
 async function carregar() {
@@ -366,6 +393,10 @@ telas.os_det = id => {
       ${o.modo === 'visita' ? `<div class="row"><span>Deslocamento</span><span>${o.deslocamento ? brl(o.deslocamento) : 'a definir'}</span></div>` : ''}${o.pecas ? `<div class="row"><span>Peças</span><span>${brl(o.pecas)}</span></div>` : ''}
       <div class="tot" style="margin-top:10px"><span>Total</span><span>${brl(P.totalOS(o))}</span></div>
     </div>
+    <div class="card" id="fotos"><h3>Fotos do equipamento</h3><p class="muted" style="margin-top:-6px">Só para o seu controle: não vão para o cliente nem para o recibo. Tire o "antes" quando estiver com a impressora em mãos (no local ou na bancada) e o "depois" ao terminar.</p>
+      ${['antes', 'depois'].map(t => `<div style="margin-top:12px"><b style="color:var(--navy)">${t === 'antes' ? 'Antes do serviço' : 'Depois do serviço'}</b><div class="fotos" data-tipo="${t}">${(o.fotos || []).filter(f => f.tipo === t).map(f => `<button type="button" class="ft" data-foto="${f.id}" aria-label="Ver foto"><span class="muted">…</span></button>`).join('')}
+        <label class="ft add"><input type="file" accept="image/*" capture="environment" multiple hidden data-addfoto="${t}"><span>+ Foto</span></label></div></div>`).join('')}
+    </div>
     <div class="card"><h3>Histórico</h3>${(o.hist || []).slice().reverse().map(h => `<div class="row"><span>${new Date(h.q).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span><span>${esc(h.t)}</span></div>`).join('')}</div>
     <div class="btns"><button class="btn sec" data-go="#atendimento/${o.id}">Editar OS</button><button class="btn bad" data-a="del">Excluir OS</button></div>`;
   const reg = async (t, patch) => { Object.assign(o, patch); (o.hist = o.hist || []).push({ q: agora(), t }); await salvar(); render(); };
@@ -379,9 +410,38 @@ telas.os_det = id => {
     aprovar: () => reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje() }),
     recusar: () => { if (confirm('Marcar o orçamento como recusado?')) reg('Cliente recusou o orçamento', { status: 'recusada' }); },
     reabrir: () => reg('OS reaberta', { status: o.orcData ? 'orcamento' : 'aberta' }),
-    del: async () => { if (!confirm(`Excluir a OS ${num(o.num)} de ${c.nome}? Isso não tem volta.`)) return; S.os = S.os.filter(x => x !== o); await salvar(); toast('OS excluída.'); ir('#os'); }
+    del: async () => { if (!confirm(`Excluir a OS ${num(o.num)} de ${c.nome}? Isso não tem volta.`)) return; for (const f of (o.fotos || [])) await FOTO.del(f.id); S.os = S.os.filter(x => x !== o); await salvar(); toast('OS excluída.'); ir('#os'); }
   };
   main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
+  // fotos: carrega as miniaturas e liga os botões
+  $$('#fotos [data-foto]').forEach(async b => {
+    const src = await FOTO.get(b.dataset.foto).catch(() => null);
+    b.innerHTML = src ? `<img src="${src}" alt="">` : '<span class="muted">sem foto</span>';
+    b.onclick = e => { e.stopPropagation(); if (src) verFotoOS(src, b.dataset.foto); };
+  });
+  const verFotoOS = (src, id) => {
+    const el = document.createElement('div'); el.className = 'foto-full';
+    el.innerHTML = `<img src="${src}" alt="Foto do equipamento"><div class="btns" style="width:min(520px,92vw)"><button class="btn sec" type="button" data-x="fechar">Fechar</button><button class="btn bad" type="button" data-x="apagar">Apagar foto</button></div>`;
+    el.onclick = async e => {
+      const x = e.target.dataset.x;
+      if (x === 'apagar') { if (!confirm('Apagar esta foto?')) return; o.fotos = (o.fotos || []).filter(f => f.id !== id); await FOTO.del(id); (o.hist = o.hist || []).push({ q: agora(), t: 'Foto apagada' }); await salvar(); el.remove(); render(); }
+      else if (x === 'fechar' || e.target === el) el.remove();
+    };
+    document.body.appendChild(el);
+  };
+  $$('#fotos [data-addfoto]').forEach(inp => inp.onchange = async () => {
+    const tipo = inp.dataset.addfoto, files = [...inp.files]; if (!files.length) return;
+    toast('Salvando foto…');
+    let n = 0;
+    for (const f of files) {
+      try {
+        const quando = new Date(), leg = `OS ${num(o.num)} · ${tipo.toUpperCase()} · ${quando.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`;
+        const dataUrl = await prepararFoto(f, leg), id = uid();
+        await FOTO.set(id, dataUrl); (o.fotos = o.fotos || []).push({ id, tipo, q: quando.toISOString() }); n++;
+      } catch (e) { toast('Não consegui abrir essa foto.'); }
+    }
+    if (n) { (o.hist = o.hist || []).push({ q: agora(), t: `${n} foto(s) ${tipo === 'antes' ? 'antes' : 'depois'} do serviço` }); await salvar(); toast(`${n} foto(s) salva(s).`); render(); setTimeout(() => { const f = $('#fotos'); if (f) f.scrollIntoView(); }, 30); }
+  });
 };
 
 // ----- Vendas -----
@@ -526,7 +586,7 @@ function buscaHist(q) {
     const sv = P.servicos(o);
     return `<a class="item" href="#os/${o.id}" style="align-items:flex-start"><div class="m"><b>${dBR(o.data)} · OS ${num(o.num)} · ${esc(o.cliente?.nome || '')}</b>
       <span>${esc(equipTxt(o.equip))}${o.equip?.serie ? ' · série ' + esc(o.equip.serie) : ''}</span>
-      <span style="white-space:normal;color:#1a1a1a;margin-top:4px">${sv.length ? sv.map(x => '• ' + esc(x.servico)).join('<br>') : esc(o.defeito || 'Sem serviço marcado')}</span>${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`;
+      <span style="white-space:normal;color:#1a1a1a;margin-top:4px">${sv.length ? sv.map(x => '• ' + esc(x.servico)).join('<br>') : esc(o.defeito || 'Sem serviço marcado')}</span>${contaFotos(o) ? `<span>${contaFotos(o)}</span>` : ''}${tag(o.status)}</div><div class="r">${brl(P.totalOS(o))}</div></a>`;
   };
   return `${os.length ? `<h3 style="margin-top:6px">Manutenções (${os.length})</h3><div class="list">${os.map(card).join('')}</div>` : ''}
     ${vs.length ? `<h3 style="margin-top:18px">Vendas (${vs.length})</h3><div class="list">${vs.map(v => `<a class="item" href="#venda/${v.id}"><div class="m"><b>${dBR(v.data)} · Venda ${num(v.num)} · ${esc(v.cliente?.nome || '')}</b><span>${esc(v.itens.map(i => i.desc || i.cat).join(', '))}${v.equip?.serie ? ' · série ' + esc(v.equip.serie) : ''}</span></div><div class="r">${brl(totalVenda(v))}</div></a>`).join('')}</div>` : ''}`;
@@ -583,7 +643,10 @@ telas.ajustes = sub => {
   $('#limparE').onclick = () => pad.limpar();
   $('#salvarE').onclick = async () => { if (pad.vazio()) return toast('Assine no quadro primeiro.'); S.cfg.assinatura = pad.png(); await salvar(); toast('Assinatura da empresa salva.'); render(); };
   $('#bk').onclick = async () => {
-    const blob = new Blob([JSON.stringify(S)], { type: 'application/json' }), nome = `bulk-ink-gestao-copia-${hoje()}.json`;
+    toast('Preparando a cópia…');
+    const fotos = {};
+    for (const o of S.os) for (const f of (o.fotos || [])) { const d = await FOTO.get(f.id).catch(() => null); if (d) fotos[f.id] = d; }
+    const blob = new Blob([JSON.stringify({ ...S, fotos })], { type: 'application/json' }), nome = `bulk-ink-gestao-copia-${hoje()}.json`;
     const file = new File([blob], nome, { type: 'application/json' });
     let ok = false;
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: nome }); ok = true; } catch (e) { if (e.name === 'AbortError') return; } }
@@ -596,6 +659,8 @@ telas.ajustes = sub => {
       const d = JSON.parse(await file.text());
       if (!d || !Array.isArray(d.os) || !d.cfg) throw new Error('arquivo');
       if (!confirm(`Restaurar a cópia com ${d.os.length} OS, ${(d.vendas || []).length} vendas e ${(d.recibos || []).length} recibos? Os dados atuais deste aparelho serão trocados por ela.`)) return;
+      const fotos = d.fotos || {}; delete d.fotos;
+      for (const [id, dataUrl] of Object.entries(fotos)) await FOTO.set(id, dataUrl);
       S = Object.assign(PADRAO(), d); await salvar(); toast('Cópia restaurada.'); ir('#inicio');
     } catch (err) { toast('Esse arquivo não é uma cópia do app.'); }
   };

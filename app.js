@@ -1138,7 +1138,7 @@ document.addEventListener('visibilitychange', () => {
 
 
 // ===== Sistema Geral: envia e recebe dados da Planilha Google (Apps Script) =====
-const URL_PLANILHA = 'https://script.google.com/macros/s/AKfycbxfkY0NWDiqIw0VkSKVh3TpUUDRrQUFwDk-rrzGe4T-P2kuL0JnxR7p6ueZ_bKktQvktQ/exec';
+const URL_PLANILHA = 'https://script.google.com/macros/s/AKfycbxkdiBdvGYBJPFfPcs-ojC8v8WOLGeQd_jnEYeOGjwrmDJn9mH4H-ke5bvFYYtxXv0z9g/exec';
 const ESTOQUE_CATS = ['Impressora nova', 'Impressora seminova', 'Tinta', 'Peça'];
 const hashTxt = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
 const hashRec = r => { const { atualizado, ...resto } = r; return hashTxt(JSON.stringify(resto)); };

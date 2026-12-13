@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Acompanhe o técnico · Bulk Ink Express</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0B1F3A">
+<link rel="icon" href="app-icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="mapa/leaflet.css">
+<style>
+:root{--navy:#0B1F3A;--cy:#00AEEF;--mg:#EC008C;--mut:#5f6b78;--line:#d6e0ea;--ok:#12a150}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#eef3f8;color:#1a1a1a;display:flex;flex-direction:column}
+header{background:var(--navy);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;border-bottom:4px solid;border-image:linear-gradient(90deg,var(--cy),var(--mg),#FFD200) 1}
+header img{height:38px;background:#fff;border-radius:8px;padding:3px 7px}
+header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
+#mapa{flex:1;min-height:300px;background:#dfe7ef}
+.painel{background:#fff;padding:14px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px rgba(11,31,58,.12);z-index:500}
+.st{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--navy)}
+.pulso{width:12px;height:12px;border-radius:50%;background:var(--ok);flex:none;box-shadow:0 0 0 0 rgba(18,161,80,.6);animation:p 1.6s infinite}
+@keyframes p{70%{box-shadow:0 0 0 12px rgba(18,161,80,0)}100%{box-shadow:0 0 0 0 rgba(18,161,80,0)}}
+.pulso.off{background:#b9c4cf;animation:none}
+#info{color:var(--mut);font-size:14.5px;margin:6px 0 12px;line-height:1.4}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{flex:1 1 150px;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;background:var(--navy);color:#fff;font:inherit;font-weight:700;font-size:15px;min-height:48px;padding:10px 14px;cursor:pointer;text-decoration:none}
+.btn.wa{background:#1fa855}.btn.sec{background:#fff;color:var(--navy);border:1.5px solid var(--line)}
+.tec{width:46px;height:46px;border-radius:50%;background:var(--navy);border:3px solid #fff;box-shadow:0 0 0 4px rgba(0,174,239,.35),0 4px 12px rgba(0,0,0,.3);display:grid;place-items:center;font-size:24px}
+.eu{width:18px;height:18px;border-radius:50%;background:#2b6fd6;border:3px solid #fff;box-shadow:0 0 0 6px rgba(43,111,214,.25)}
+.msg{flex:1;display:grid;place-items:center;padding:30px 20px;text-align:center}.msg div{max-width:420px}.msg .big{font-size:56px}
+</style>
+</head>
+<body>
+<header><img src="logo-doc.png" alt="Bulk Ink Express"><div><b id="tit">Técnico a caminho</b><span id="sub">Acompanhe a chegada em tempo real</span></div></header>
+<div id="mapa"></div>
+<div class="painel">
+  <div class="st"><i class="pulso off" id="pulso"></i><span id="st">Procurando o técnico…</span></div>
+  <div id="info">Esta página se atualiza sozinha.</div>
+  <div class="btns"><button class="btn sec" id="eu" type="button">📍 Mostrar onde eu estou</button><a class="btn wa" id="wa" href="#" target="_blank" rel="noopener" hidden>Falar no WhatsApp</a></div>
+</div>
+<script src="mapa/leaflet.js"></script>
+<script>
+(function () {
+  'use strict';
+  const q = new URLSearchParams(location.search), token = q.get('t') || '', url = q.get('s') || '';
+  const $ = s => document.querySelector(s);
+  const okUrl = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url);
+  const fim = (big, t, txt) => { document.body.innerHTML = `<header><img src="logo-doc.png" alt="Bulk Ink Express"><div><b>Bulk Ink Express</b></div></header><div class="msg"><div><div class="big">${big}</div><h2 style="color:#0B1F3A">${t}</h2><p style="color:#5f6b78">${txt}</p>${tel ? `<a class="btn wa" href="https://wa.me/${tel}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ''}</div></div>`; clearInterval(timer); };
+  let tel = (q.get('w') || '').replace(/\D/g, ''), timer = null, primeira = true, eu = null, euMk = null, tecMk = null, ult = null;
+  if (!token || !okUrl) return fim('🔗', 'Link incompleto', 'Peça o link de novo para a Bulk Ink Express.');
+  const mapa = L.map('mapa', { zoomControl: true, attributionControl: true }).setView([-2.53, -44.28], 12); // São Luís
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa);
+  const iconeTec = L.divIcon({ className: '', html: '<div class="tec">🚗</div>', iconSize: [46, 46], iconAnchor: [23, 23] });
+  const iconeEu = L.divIcon({ className: '', html: '<div class="eu"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+  const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  const ha = s => s < 15 ? 'agora há pouco' : s < 60 ? `há ${s} segundos` : s < 3600 ? `há ${Math.round(s / 60)} min` : 'há mais de 1 hora';
+  function info() {
+    if (!ult || !ult.pos) return;
+    const p = ult.pos, linhas = [`Posição atualizada ${ha(p.haSeg)}.`];
+    if (eu) { const d = km(eu, p) * 1.3; const min = Math.max(1, Math.round(d / 25 * 60)); linhas.unshift(d < 0.15 ? '<b>Está chegando!</b>' : `Está a cerca de <b>${d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1).replace('.', ',') + ' km'}</b> de você, uns <b>${min} min</b> pelo trânsito normal.`); }
+    $('#info').innerHTML = linhas.join(' ');
+  }
+  async function buscar() {
+    try {
+      const r = await fetch(url + '?rastreio=' + encodeURIComponent(token), { cache: 'no-store' });
+      const j = await r.json();
+      if (!j.ok) return fim(j.erro === 'fim' ? '✅' : '🔎', j.erro === 'fim' ? 'Acompanhamento encerrado' : 'Não encontramos este acompanhamento', j.erro === 'fim' ? 'Esta visita já terminou. Obrigado por escolher a Bulk Ink Express!' : 'O técnico talvez ainda não tenha saído. Tente abrir o link de novo daqui a pouco.');
+      ult = j;
+      if (j.tel) tel = j.tel;
+      if (tel) { $('#wa').href = `https://wa.me/${tel}`; $('#wa').hidden = false; }
+      $('#tit').textContent = j.chegou ? 'O técnico chegou!' : `${j.tec || 'Técnico'} a caminho`;
+      $('#sub').textContent = [j.tipo, j.hora ? 'combinado às ' + j.hora : ''].filter(Boolean).join(' · ') || 'Acompanhe a chegada em tempo real';
+      if (j.chegou) { $('#st').textContent = 'Chegou ao local 👋'; $('#pulso').className = 'pulso'; $('#info').textContent = 'O técnico já está aí. Bom atendimento!'; clearInterval(timer); }
+      else if (!j.pos) { $('#st').textContent = 'Aguardando o GPS do técnico…'; $('#pulso').className = 'pulso off'; }
+      else {
+        const parado = j.pos.haSeg > 120;
+        $('#st').textContent = parado ? 'Sinal do técnico fraco no momento' : 'A caminho';
+        $('#pulso').className = parado ? 'pulso off' : 'pulso';
+      }
+      if (j.pos) {
+        const ll = [j.pos.lat, j.pos.lng];
+        if (!tecMk) tecMk = L.marker(ll, { icon: iconeTec, zIndexOffset: 1000 }).addTo(mapa); else tecMk.setLatLng(ll);
+        if (primeira) { mapa.setView(ll, 15); primeira = false; } else if (eu) mapa.fitBounds([ll, [eu.lat, eu.lng]], { padding: [60, 60], maxZoom: 16 });
+        if (!j.chegou) info();
+      }
+    } catch (e) { $('#st').textContent = 'Sem conexão. Tentando de novo…'; $('#pulso').className = 'pulso off'; }
+  }
+  $('#eu').onclick = () => {
+    if (!navigator.geolocation) return;
+    $('#eu').textContent = 'Localizando…';
+    navigator.geolocation.watchPosition(p => {
+      eu = { lat: p.coords.latitude, lng: p.coords.longitude };
+      if (!euMk) { euMk = L.marker([eu.lat, eu.lng], { icon: iconeEu }).addTo(mapa).bindTooltip('Você'); if (ult && ult.pos) mapa.fitBounds([[ult.pos.lat, ult.pos.lng], [eu.lat, eu.lng]], { padding: [60, 60], maxZoom: 16 }); else mapa.setView([eu.lat, eu.lng], 15); }
+      else euMk.setLatLng([eu.lat, eu.lng]);
+      $('#eu').textContent = '📍 Você está no mapa'; info();
+    }, () => { $('#eu').textContent = 'Não deu para pegar a sua localização'; }, { enableHighAccuracy: true, maximumAge: 30000 });
+  };
+  buscar(); timer = setInterval(buscar, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
+})();
+</script>
+</body>
+</html>

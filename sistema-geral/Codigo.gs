@@ -10,19 +10,24 @@
  *  3. Implantar > Nova implantação > tipo "App da Web".
  *     Executar como: Eu. Quem pode acessar: Qualquer pessoa. Implantar.
  *  4. Copie o endereço do App da Web (termina em /exec) e cole no app, em Ajustes > Sistema geral, junto com a chave.
+ *
+ * Para atualizar o código depois: cole a versão nova, salve e vá em Implantar > Gerenciar implantações >
+ * lápis (editar) > Versão: "Nova versão" > Implantar. O endereço /exec continua o mesmo.
+ * As abas novas (ex.: "Visitas") são criadas sozinhas no primeiro uso.
  */
 const ABAS = {
   OS: ['id', 'num', 'data', 'status', 'origem', 'modo', 'cliente', 'telefone', 'cpf_cnpj', 'endereco', 'impressora', 'marca', 'modelo', 'serie', 'defeito', 'servicos', 'deslocamento', 'pecas', 'total', 'orcamento_enviado', 'aprovado_em', 'concluido_em', 'recibo_num', 'garantia_ate', 'atualizado', 'json'],
   Vendas: ['id', 'num', 'data', 'origem', 'cliente', 'telefone', 'itens', 'total', 'pagamento', 'recibo_num', 'garantia_ate', 'atualizado', 'json'],
   Recibos: ['id', 'num', 'data', 'tipo', 'referente', 'cliente', 'telefone', 'total', 'pagamento', 'garantia_ate', 'assinado', 'atualizado', 'json'],
   Estoque_Mov: ['id', 'data', 'tipo', 'categoria', 'descricao', 'qtd', 'valor_unit', 'origem', 'obs', 'atualizado', 'marca', 'modelo', 'cor', 'subcat'],
-  Pedidos_Site: ['id', 'recebido', 'nome', 'telefone', 'bairro', 'marca', 'modelo', 'problema', 'detalhes', 'periodo', 'atendimento', 'status'],
+  Pedidos_Site: ['id', 'recebido', 'nome', 'telefone', 'bairro', 'marca', 'modelo', 'problema', 'detalhes', 'periodo', 'atendimento', 'status', 'dia', 'hora'],
+  Visitas: ['id', 'data', 'hora', 'tipo', 'status', 'cliente', 'telefone', 'endereco', 'os_num', 'obs', 'atualizado', 'json'],
   Metas: ['mes', 'indicador', 'meta'],
   Locacoes: ['id', 'num', 'status', 'tipo_estabelecimento', 'cliente', 'cpf_cnpj', 'responsavel', 'telefone', 'email', 'endereco', 'impressoras', 'qtd_impressoras', 'valor_mensal', 'inicio', 'prazo_meses', 'vencimento_dia', 'contrato_assinado', 'atualizado', 'json'],
   Avaliacoes: ['id', 'recebido', 'recibo_id', 'referente', 'cliente', 'nota', 'comentario', 'origem'],
   Apagados: ['id', 'tipo', 'quando']
 };
-const COM_JSON = ['OS', 'Vendas', 'Recibos', 'Locacoes'];
+const COM_JSON = ['OS', 'Vendas', 'Recibos', 'Locacoes', 'Visitas'];
 
 function configurar() {
   const ss = SpreadsheetApp.getActive();
@@ -48,19 +53,23 @@ const chave = () => PropertiesService.getScriptProperties().getProperty('CHAVE')
 const saida = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 
 function doGet(e) {
+  if (e && e.parameter && e.parameter.rastreio) return saida(verRastreio(e.parameter.rastreio));
   if (!e || !e.parameter || e.parameter.chave !== chave()) return saida({ ok: false, erro: 'chave' });
   return saida({ ok: true, dados: tudo() });
 }
 
 function doPost(e) {
+  let d;
+  try { d = JSON.parse(e.postData.contents); } catch (err) { return saida({ ok: false, erro: 'dados' }); }
+  // Posição do técnico a caminho: rápido, sem trava, não mexe na planilha.
+  if (d.acao === 'posicao') return saida(d.chave === chave() ? gravarPosicao(d) : { ok: false, erro: 'chave' });
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
   try {
-    const d = JSON.parse(e.postData.contents);
     if (d.acao === 'pedido_site') return saida(novoPedido(d.pedido || {}));
     if (d.acao === 'avaliacao') return saida(novaAvaliacao(d.avaliacao || {}));
     if (d.chave !== chave()) return saida({ ok: false, erro: 'chave' });
     if (d.acao === 'sync') {
-      ['OS', 'Vendas', 'Recibos', 'Estoque_Mov', 'Locacoes'].forEach(aba => { if (d[aba] && d[aba].length) gravar(aba, d[aba]); });
+      ['OS', 'Vendas', 'Recibos', 'Estoque_Mov', 'Locacoes', 'Visitas'].forEach(aba => { if (d[aba] && d[aba].length) gravar(aba, d[aba]); });
       if (d.Apagados && d.Apagados.length) apagar(d.Apagados);
       if (d.Metas) gravarMetas(d.Metas);
       if (d.Avaliacoes && d.Avaliacoes.length) gravar('Avaliacoes', d.Avaliacoes);
@@ -74,7 +83,7 @@ function doPost(e) {
 
 // Grava ou atualiza linhas pela coluna "id". parcial = só muda as colunas enviadas.
 function gravar(aba, objs, parcial) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(aba), cols = ABAS[aba];
+  const sh = abaPronta(aba), cols = ABAS[aba];
   const dados = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, cols.length).getValues() : [];
   const idx = {}; dados.forEach((l, i) => idx[l[0]] = i);
   objs.forEach(o => {
@@ -85,11 +94,23 @@ function gravar(aba, objs, parcial) {
   });
   if (dados.length) { const r = sh.getRange(2, 1, dados.length, cols.length); r.setNumberFormat('@'); r.setValues(dados); }
 }
+// Cria a aba se ainda não existir e completa o cabeçalho quando entram colunas novas.
+function abaPronta(nome) {
+  const ss = SpreadsheetApp.getActive(), cols = ABAS[nome];
+  let sh = ss.getSheetByName(nome);
+  if (!sh) sh = ss.insertSheet(nome);
+  if (sh.getLastColumn() < cols.length || sh.getRange(1, 1).getValue() !== cols[0]) {
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold').setBackground('#0B1F3A').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+    if (cols[cols.length - 1] === 'json') sh.hideColumns(cols.length);
+  }
+  return sh;
+}
 const valor = v => v === undefined || v === null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 49000);
 
 function apagar(lista) {
-  const ss = SpreadsheetApp.getActive(), ap = ss.getSheetByName('Apagados');
-  const mapa = { os: 'OS', venda: 'Vendas', recibo: 'Recibos', mov: 'Estoque_Mov', locacao: 'Locacoes' };
+  const ap = abaPronta('Apagados');
+  const mapa = { os: 'OS', venda: 'Vendas', recibo: 'Recibos', mov: 'Estoque_Mov', locacao: 'Locacoes', visita: 'Visitas' };
   lista.forEach(a => {
     const aba = mapa[a.tipo]; if (!aba) return;
     removerLinhas(aba, id => id === a.id);
@@ -99,7 +120,7 @@ function apagar(lista) {
 }
 function removerLinhas(aba, teste) {
   const sh = SpreadsheetApp.getActive().getSheetByName(aba);
-  if (sh.getLastRow() < 2) return;
+  if (!sh || sh.getLastRow() < 2) return;
   const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
   for (let i = ids.length - 1; i >= 0; i--) if (teste(String(ids[i][0]))) sh.deleteRow(i + 2);
 }
@@ -115,7 +136,7 @@ function gravarMetas(metas) {
 function novoPedido(p) {
   const corta = v => String(v || '').slice(0, 600);
   const id = 'site-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
-  gravar('Pedidos_Site', [{ id, recebido: new Date().toISOString(), nome: corta(p.nome), telefone: corta(p.telefone), bairro: corta(p.bairro), marca: corta(p.marca), modelo: corta(p.modelo), problema: corta(p.problema), detalhes: corta(p.detalhes), periodo: corta(p.periodo), atendimento: corta(p.atendimento), status: 'novo' }]);
+  gravar('Pedidos_Site', [{ id, recebido: new Date().toISOString(), nome: corta(p.nome), telefone: corta(p.telefone), bairro: corta(p.bairro), marca: corta(p.marca), modelo: corta(p.modelo), problema: corta(p.problema), detalhes: corta(p.detalhes), periodo: corta(p.periodo), atendimento: corta(p.atendimento), status: 'novo', dia: /^\d{4}-\d{2}-\d{2}$/.test(p.dia) ? p.dia : '', hora: /^\d{2}:\d{2}$/.test(p.hora) ? p.hora : '' }]);
   return { ok: true, id };
 }
 
@@ -140,4 +161,39 @@ function tudo() {
     r[aba] = COM_JSON.indexOf(aba) >= 0 ? ls.map(l => { try { return JSON.parse(l.json); } catch (e) { return null; } }).filter(Boolean) : ls;
   });
   return r;
+}
+
+// ===== Radar: técnico a caminho =====
+// O app do técnico manda a posição a cada ~20 s. O cliente abre rastreio.html?t=CODIGO e vê no mapa.
+// Fica guardado só a última posição de cada visita (nas propriedades do script), e some 30 min depois que a visita termina.
+const RAST_VIDA = 6 * 3600 * 1000, RAST_FIM = 30 * 60 * 1000;
+const rastChave = t => 'rast_' + String(t || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
+function gravarPosicao(d) {
+  const t = String(d.token || '');
+  if (t.length < 16) return { ok: false, erro: 'dados' };
+  const p = PropertiesService.getScriptProperties(), k = rastChave(t), ant = JSON.parse(p.getProperty(k) || '{}');
+  const n = x => { const v = Number(x); return isFinite(v) ? Math.round(v * 1e6) / 1e6 : null; };
+  const reg = {
+    lat: d.lat !== undefined ? n(d.lat) : ant.lat, lng: d.lng !== undefined ? n(d.lng) : ant.lng, prec: d.prec !== undefined ? Math.round(Number(d.prec) || 0) : ant.prec,
+    q: d.lat !== undefined ? Date.now() : (ant.q || 0), ini: ant.ini || Date.now(), fim: d.fim ? Date.now() : 0,
+    tec: String(d.tecnico || ant.tec || '').slice(0, 40), cli: String(d.cliente || ant.cli || '').slice(0, 40), tipo: String(d.tipo || ant.tipo || '').slice(0, 20),
+    hora: String(d.hora || ant.hora || '').slice(0, 5), emp: String(d.empresa || ant.emp || '').slice(0, 60), tel: String(d.tel || ant.tel || '').replace(/\D/g, '').slice(0, 13)
+  };
+  p.setProperty(k, JSON.stringify(reg));
+  limparRastreios(p);
+  return { ok: true };
+}
+function verRastreio(t) {
+  const p = PropertiesService.getScriptProperties(), r = JSON.parse(p.getProperty(rastChave(t)) || 'null');
+  if (!r || String(t).length < 16) return { ok: false, erro: 'nao' };
+  const agora = Date.now();
+  if ((r.fim && agora - r.fim > RAST_FIM) || agora - r.ini > RAST_VIDA) return { ok: false, erro: 'fim' };
+  return { ok: true, pos: r.lat === null || r.lat === undefined ? null : { lat: r.lat, lng: r.lng, prec: r.prec, haSeg: Math.round((agora - r.q) / 1000) }, chegou: !!r.fim, tec: r.tec, cli: r.cli, tipo: r.tipo, hora: r.hora, emp: r.emp, tel: r.tel };
+}
+function limparRastreios(p) {
+  const tudo = p.getProperties(), agora = Date.now();
+  Object.keys(tudo).forEach(k => {
+    if (k.indexOf('rast_') !== 0) return;
+    try { const r = JSON.parse(tudo[k]); if ((r.fim && agora - r.fim > RAST_FIM) || agora - r.ini > RAST_VIDA) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
+  });
 }

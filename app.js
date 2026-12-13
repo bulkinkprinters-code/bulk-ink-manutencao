@@ -80,7 +80,7 @@ const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce(
 const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
 const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
 
-const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], locacoes: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0, locacao: 0 }, backup: null });
+const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], locacoes: [], visitas: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0, locacao: 0 }, backup: null });
 let S = PADRAO();
 async function carregar() {
   try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}); }
@@ -245,6 +245,7 @@ telas.inicio = () => {
     ${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
     ${temDados && !syncOn() && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
     <div class="home-act">
+      <button data-go="#agenda" style="background:linear-gradient(135deg,#1fa855,#0077c8)">Agenda de visitas<span>${visHoje().length ? `${visHoje().length} visita(s) hoje` : 'Marcar dia e hora, avisar no WhatsApp'}</span></button>
       <button data-go="#atendimento/novo" style="background:linear-gradient(135deg,#00AEEF,#0077c8)">+ Novo atendimento<span>Checklist que vira OS</span></button>
       <button data-go="#atendimento/novo/orcamento" style="background:linear-gradient(135deg,#7a4fd6,#EC008C)">+ Novo orçamento<span>Para enviar ao cliente</span></button>
       <button data-go="#venda/nova" style="background:linear-gradient(135deg,#ff8a00,#EC008C)">+ Nova venda<span>Impressora, tinta, peça</span></button>
@@ -258,6 +259,7 @@ telas.inicio = () => {
       <div class="kpi"><span>Em manutenção</span><b>${manut.length}</b></div>
     </div>
     <div class="card"><h3>Histórico de manutenções</h3><label class="f"><input id="busca" type="search" placeholder="Nº de série, nome, CPF ou telefone" autocomplete="off"></label><div id="res" style="margin-top:10px"></div></div>
+    ${visHoje().length ? `<h3 style="margin-top:18px">Visitas de hoje (${visHoje().length})</h3><div class="list">${visHoje().map(itemVis).join('')}</div>` : ''}
     ${bloco('Em manutenção', manut)}${bloco('Aguardando o cliente aprovar', aguard)}${bloco('Checklist feito, falta enviar orçamento', abertas)}
     ${!temDados ? '<p class="empty">Nenhum atendimento ainda. Toque em "Novo atendimento" para começar.</p>' : ''}`;
   $$('[data-go]').forEach(b => b.onclick = () => ir(b.dataset.go));
@@ -376,7 +378,7 @@ telas.atendimento = (id, modo) => {
     const d = ler();
     if (!d.cliente.nome) { toast('Coloque o nome do cliente.'); f.c_nome.focus(); return; }
     let alvo;
-    if (novo) { S.seq.os++; alvo = { id: uid(), num: S.seq.os, status: 'aberta', criado: agora(), hist: [{ q: agora(), t: soOrc ? 'Orçamento criado' : 'Checklist preenchido · OS gerada' }], ...d }; if (pre && pre.pedidoId) { alvo.pedidoId = pre.pedidoId; const pd = (S.pedidos || []).find(x => x.id === pre.pedidoId); if (pd) { pd.status = 'atendido'; pd.atendimento = 'OS ' + num(alvo.num); pd._mudou = true; } } S.os.push(alvo); }
+    if (novo) { S.seq.os++; alvo = { id: uid(), num: S.seq.os, status: 'aberta', criado: agora(), hist: [{ q: agora(), t: soOrc ? 'Orçamento criado' : 'Checklist preenchido · OS gerada' }], ...d }; if (pre && pre.pedidoId) { alvo.pedidoId = pre.pedidoId; const pd = (S.pedidos || []).find(x => x.id === pre.pedidoId); if (pd) { pd.status = 'atendido'; pd.atendimento = 'OS ' + num(alvo.num); pd._mudou = true; } } if (pre && pre.visitaId) { const vv = visitas().find(x => x.id === pre.visitaId); if (vv) { vv.osId = alvo.id; (alvo.hist = alvo.hist || []).push({ q: agora(), t: 'Aberta na visita ao cliente' }); } } S.os.push(alvo); }
     else { alvo = Object.assign(o, d); (o.hist = o.hist || []).push({ q: agora(), t: 'OS editada' }); }
     await salvar(); toast(novo ? `OS ${num(alvo.num)} gerada.` : 'Alterações salvas.');
     ir('#os/' + alvo.id);
@@ -399,6 +401,7 @@ telas.os_det = id => {
   }[o.status];
   main().innerHTML = `<h2>OS ${num(o.num)} ${tag(o.status)}</h2>
     <div class="card">${passo}</div>
+    ${cartaoVisitasOS(o)}
     <div class="card"><h3>Documentos em PDF</h3><div class="btns">
       <button class="btn sec" data-a="pdf-os">${ICO.doc}OS (uso interno)</button><button class="btn sec" data-a="pdf-ck">${ICO.doc}Checklist</button><button class="btn sec" data-a="pdf-orc">${ICO.doc}Orçamento</button>${rec ? `<button class="btn sec" data-go="#recibo/${rec.id}">${ICO.doc}Recibo</button>` : ''}
     </div></div>
@@ -428,12 +431,16 @@ telas.os_det = id => {
     'pdf-orc': () => abrirArquivo(pdfOrc(), nomeArq('Orcamento', o.num, c.nome)),
     'orc-wa': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('wa', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por WhatsApp', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
     'orc-mail': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('email', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por e-mail', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
-    aprovar: () => reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje() }),
+    aprovar: async () => {
+      await reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje() });
+      if (!visDaOS(o).some(v => ['agendada', 'caminho', 'chegou'].includes(v.status)) && confirm(o.modo === 'visita' ? 'Cliente aprovou! Quer marcar agora o dia e a hora da visita?' : 'Cliente aprovou! Precisa buscar a impressora na casa do cliente? Toque OK para marcar o dia e a hora.')) visOS(o.modo === 'visita' ? 'manutencao' : 'coleta');
+    },
     recusar: () => { if (confirm('Marcar o orçamento como recusado?')) reg('Cliente recusou o orçamento', { status: 'recusada' }); },
     reabrir: () => reg('OS reaberta', { status: o.orcData ? 'orcamento' : 'aberta' }),
     del: async () => { if (!confirm(`Excluir a OS ${num(o.num)} de ${c.nome}? Isso não tem volta.`)) return; for (const f of (o.fotos || [])) await FOTO.del(f.id); S.os = S.os.filter(x => x !== o); marcarApagado('os', o.id); await salvar(); toast('OS excluída.'); ir('#os'); }
   };
-  main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
+  const visOS = tipo => { const pd = o.pedidoId && (S.pedidos || []).find(x => x.id === o.pedidoId); agendarDe({ osId: o.id, tipo, cliente: { ...c }, data: pd && pd.dia >= hoje() && tipo !== 'entrega' && tipo !== 'retirada' ? pd.dia : hoje(), hora: pd && tipo !== 'entrega' && tipo !== 'retirada' ? (pd.hora || '') : '', sugestao: pd && tipo !== 'entrega' && tipo !== 'retirada' ? pd.periodo : '' }); };
+  main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go],[data-vis]'); if (!b) return; if (b.dataset.vis) return visOS(b.dataset.vis); if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
   // fotos: carrega as miniaturas e liga os botões
   $$('#fotos [data-foto]').forEach(async b => {
     const src = await FOTO.get(b.dataset.foto).catch(() => null);
@@ -928,8 +935,8 @@ telas.negocio = () => {
         <details style="margin-top:10px"><summary class="muted">Histórico de movimentações</summary>${movs.map(m => `<div class="row"><span>${dBR(m.data)} · ${m.tipo === 'entrada' ? 'Entrada' : m.tipo === 'saida' ? 'Saída' : 'Ajuste'} · ${esc(m.descricao)}<br><small>${esc(m.origem || '')}${m.obs ? ' · ' + esc(m.obs) : ''}</small></span><span>${m.tipo === 'saida' ? '-' : (m.tipo === 'ajuste' && m.qtd < 0 ? '' : '+')}${m.qtd}${!String(m.id).startsWith('venda:') ? ` <button class="linkbtn" data-delmov="${esc(m.id)}">apagar</button>` : ''}</span></div>`).join('') || '<p class="muted">Sem movimentações.</p>'}</details>
       </div>
       <div class="card"><h3>Pedidos do site ${novos.length ? `<span class="tag t-orcamento">${novos.length} novo(s)</span>` : ''}</h3>
-        ${(S.pedidos || []).length ? [...S.pedidos].sort((a, b) => String(b.recebido).localeCompare(String(a.recebido))).slice(0, 12).map(p => `<div class="item" style="cursor:default;margin-bottom:8px;align-items:flex-start"><div class="m"><b>${esc(p.nome || 'Sem nome')} · ${esc(p.telefone || '')}</b><span style="white-space:normal">${esc([p.marca, p.modelo].filter(Boolean).join(' '))}${p.problema ? ' · ' + esc(p.problema) : ''}${p.bairro ? ' · ' + esc(p.bairro) : ''}</span><span>${p.recebido ? new Date(p.recebido).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}${p.atendimento ? ' · ' + esc(p.atendimento) : ''}</span>${p.status === 'novo' ? '<span class="tag t-orcamento">Novo</span>' : p.status === 'atendido' ? '<span class="tag t-concluida">Virou atendimento</span>' : '<span class="tag t-recusada">Descartado</span>'}</div>
-          ${p.status === 'novo' ? `<div style="display:grid;gap:6px"><button class="btn" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="abrir">Atender</button><button class="btn bad" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="descartar">Descartar</button></div>` : ''}</div>`).join('') : `<p class="muted">${syncOn() ? 'Nenhum pedido do site ainda.' : 'Os pedidos do site aparecem aqui depois de ligar a planilha.'}</p>`}</div>
+        ${(S.pedidos || []).length ? [...S.pedidos].sort((a, b) => String(b.recebido).localeCompare(String(a.recebido))).slice(0, 12).map(p => `<div class="item" style="cursor:default;margin-bottom:8px;align-items:flex-start"><div class="m"><b>${esc(p.nome || 'Sem nome')} · ${esc(p.telefone || '')}</b><span style="white-space:normal">${esc([p.marca, p.modelo].filter(Boolean).join(' '))}${p.problema ? ' · ' + esc(p.problema) : ''}${p.bairro ? ' · ' + esc(p.bairro) : ''}</span><span>${p.recebido ? new Date(p.recebido).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}${p.atendimento ? ' · ' + esc(p.atendimento) : ''}</span>${p.periodo ? `<span>Pediu: ${esc(p.periodo)}</span>` : ''}${p.status === 'novo' ? '<span class="tag t-orcamento">Novo</span>' : p.status === 'agendado' ? '<span class="tag t-aprovada">Visita agendada</span>' : p.status === 'atendido' ? '<span class="tag t-concluida">Virou atendimento</span>' : '<span class="tag t-recusada">Descartado</span>'}</div>
+          ${p.status === 'novo' ? `<div style="display:grid;gap:6px"><button class="btn ok" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="agendar">Agendar</button><button class="btn" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="abrir">Atender</button><button class="btn bad" style="min-height:40px;padding:8px 12px" data-ped="${esc(p.id)}" data-pa="descartar">Descartar</button></div>` : ''}</div>`).join('') : `<p class="muted">${syncOn() ? 'Nenhum pedido do site ainda.' : 'Os pedidos do site aparecem aqui depois de ligar a planilha.'}</p>`}</div>
       <div id="dlgHost"></div>`;
   };
   draw();
@@ -991,6 +998,7 @@ telas.negocio = () => {
     if (b.dataset.delmov) { if (!confirm('Apagar esta movimentação do estoque?')) return; S.mov = S.mov.filter(m => m.id !== b.dataset.delmov); marcarApagado('mov', b.dataset.delmov); await salvar(); return draw(); }
     if (b.dataset.ped) {
       const p = (S.pedidos || []).find(x => x.id === b.dataset.ped); if (!p) return;
+      if (b.dataset.pa === 'agendar') return agendarDe({ pedidoId: p.id, tipo: /visita|local/i.test(p.atendimento || '') ? 'manutencao' : 'coleta', cliente: { nome: p.nome, tel: p.telefone, endereco: p.bairro }, data: p.dia && p.dia >= hoje() ? p.dia : hoje(), hora: p.hora || '', sugestao: p.periodo || '', equip: [p.marca, p.modelo].filter(Boolean).join(' '), defeito: [p.problema, p.detalhes].filter(Boolean).join(' · ') });
       if (b.dataset.pa === 'descartar') { if (!confirm('Descartar este pedido?')) return; p.status = 'descartado'; p._mudou = true; await salvar(); return draw(); }
       const marca = /epson/i.test(p.marca) ? 'Epson' : /canon/i.test(p.marca) ? 'Canon' : /hp/i.test(p.marca) ? 'HP' : '';
       window.__prefill = { origem: 'Site', modo: /local|visita|busca/i.test(p.atendimento || '') ? 'visita' : 'trouxe', pedidoId: p.id, cliente: { nome: p.nome, tel: p.telefone, endereco: p.bairro }, equip: { marca, modelo: String(p.modelo || '').replace(/^(Epson|Canon|HP Smart Tank|HP)\s*/i, '') }, defeito: [p.problema, p.detalhes].filter(Boolean).join(' · ') };
@@ -1144,6 +1152,7 @@ const hashTxt = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h 
 const hashRec = r => { const { atualizado, ...resto } = r; return hashTxt(JSON.stringify(resto)); };
 function marcarApagado(tipo, id) { (S.apagados = S.apagados || []).push({ tipo, id, quando: agora() }); delete (S.syncH || {})[id]; }
 const servTxt = o => P.servicos(o).map(x => x.servico).join('; ');
+const linhaVisita = v => { const c = v.cliente || {}, o = osDaVis(v); return { id: v.id, data: v.data, hora: v.hora, tipo: TIPOS_VIS[v.tipo]?.c || v.tipo, status: ST_VIS[v.status]?.[0] || v.status, cliente: c.nome, telefone: c.tel, endereco: c.endereco, os_num: o ? o.num : '', obs: v.obs, atualizado: v.atualizado, json: v }; };
 const linhaOS = o => { const c = o.cliente || {}, e = o.equip || {}, r = reciboDe(o); return { id: o.id, num: o.num, data: o.data, status: o.status, origem: o.origem, modo: o.modo, cliente: c.nome, telefone: c.tel, cpf_cnpj: c.doc, endereco: c.endereco, impressora: e.impressora, marca: e.marca, modelo: e.modelo, serie: e.serie, defeito: o.defeito, servicos: servTxt(o), deslocamento: o.deslocamento, pecas: o.pecas, total: P.totalOS(o), orcamento_enviado: o.orcData, aprovado_em: o.aprovadoEm, concluido_em: o.concluidoEm, recibo_num: r ? r.num : '', garantia_ate: garAte(r), atualizado: o.atualizado, json: o }; };
 const linhaVenda = v => { const r = reciboDe(v); return { id: v.id, num: v.num, data: v.data, origem: v.origem, cliente: v.cliente?.nome, telefone: v.cliente?.tel, itens: v.itens.map(i => `${i.qtd}x ${i.desc || i.cat} (${i.cat})`).join('; '), total: totalVenda(v), pagamento: v.pagamento, recibo_num: r ? r.num : '', garantia_ate: garAte(r), atualizado: v.atualizado, json: v }; };
 const linhaLocacao = l => { const j = { ...l }; if (j.contrato && j.contrato.assinatura && j.contrato.assinatura.length > 40000) j.contrato = { ...j.contrato, assinatura: null }; return { id: l.id, num: l.num, status: l.status || 'ativa', tipo_estabelecimento: l.tipoEst, cliente: l.nome, cpf_cnpj: l.doc, responsavel: l.resp, telefone: l.tel, email: l.email, endereco: l.endereco, impressoras: (l.impressoras || []).map(i => `${impTxt(i)}${i.serie ? ' (série ' + i.serie + ')' : ''}${i.patrimonio ? ' [' + i.patrimonio + ']' : ''}: ${brl(i.valor)}`).join('; '), qtd_impressoras: (l.impressoras || []).length, valor_mensal: totalLoc(l), inicio: l.inicio, prazo_meses: l.prazoMeses, vencimento_dia: l.vencDia, contrato_assinado: l.contrato?.assinadoEm ? 'sim' : 'não', atualizado: l.atualizado, json: j }; };
@@ -1186,23 +1195,23 @@ async function sincronizar(avisar) {
   try {
     S.syncH = S.syncH || {};
     const mudou = (lista) => lista.filter(r => { const h = hashRec(r); if (S.syncH[r.id] !== h) { r.atualizado = agora(); r._h = h; return true; } return false; });
-    const os = mudou(S.os), vs = mudou(S.vendas), rs = mudou(S.recibos), ms = mudou(S.mov || []), ls = mudou(S.locacoes || []);
+    const os = mudou(S.os), vs = mudou(S.vendas), rs = mudou(S.recibos), ms = mudou(S.mov || []), ls = mudou(S.locacoes || []), vis = mudou(S.visitas || []);
     const limpa = r => { const { _h, ...x } = r; return x; };
-    const corpo = { acao: 'sync', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))), Locacoes: ls.map(l => linhaLocacao(limpa(l))),
+    const corpo = { acao: 'sync', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))), Locacoes: ls.map(l => linhaLocacao(limpa(l))), Visitas: vis.map(v => linhaVisita(limpa(v))),
       Estoque_Mov: [...ms.map(limpa), ...movsDeVendas()], Apagados: S.apagados || [], Metas: S.metasMudou ? S.metas : null, Avaliacoes: (S.avaliacoes || []).filter(a => a._env).map(({ _env, ...a }) => a), Pedidos: (S.pedidos || []).filter(p => p._mudou).map(p => ({ id: p.id, status: p.status, atendimento: p.atendimento || '' })) };
     const dados = await chamarScript(corpo);
-    [...os, ...vs, ...rs, ...ms, ...ls].forEach(r => { S.syncH[r.id] = r._h; delete r._h; });
+    [...os, ...vs, ...rs, ...ms, ...ls, ...vis].forEach(r => { S.syncH[r.id] = r._h; delete r._h; });
     (S.avaliacoes || []).forEach(a => delete a._env);
     S.apagados = []; S.metasMudou = false; (S.pedidos || []).forEach(p => delete p._mudou);
     mesclar(dados);
     S.cfg.sync.ultimo = agora(); S.cfg.sync.erro = '';
     await salvar(true);
     const v = (location.hash.slice(1) || 'inicio').split('/')[0];
-    if (['inicio', 'negocio', 'os', 'orcamentos', 'vendas', 'recibos', 'historico', 'locacoes'].includes(v) && !document.querySelector('#main input:focus')) render();
+    if (['inicio', 'negocio', 'os', 'orcamentos', 'vendas', 'recibos', 'historico', 'locacoes', 'agenda'].includes(v) && !document.querySelector('#main input:focus')) render();
     if (avisar) toast('Dados enviados e atualizados.');
     return true;
   } catch (e) {
-    [...S.os, ...S.vendas, ...S.recibos, ...(S.mov || [])].forEach(r => delete r._h);
+    [...S.os, ...S.vendas, ...S.recibos, ...(S.mov || []), ...(S.locacoes || []), ...(S.visitas || [])].forEach(r => delete r._h);
     S.cfg.sync.erro = String(e.message || e); await salvar(true);
     if (avisar) toast('Não consegui falar com a planilha: ' + S.cfg.sync.erro);
     return false;
@@ -1227,6 +1236,7 @@ function mesclar(d) {
   };
   S.locacoes = junta(S.locacoes || [], d.Locacoes || []).map(l => { const loc0 = l.contrato && !l.contrato.assinatura && (S.locacoes || []).find(x => x.id === l.id && x.contrato?.assinatura); return loc0 ? { ...l, contrato: { ...l.contrato, assinatura: loc0.contrato.assinatura } } : l; });
   S.seq.locacao = Math.max(S.seq.locacao || 0, ...S.locacoes.map(l => l.num || 0));
+  S.visitas = junta(S.visitas || [], d.Visitas || []); barraRadar();
   S.os = junta(S.os, d.OS || []); S.vendas = junta(S.vendas, d.Vendas || []); S.recibos = junta(S.recibos, d.Recibos || []);
   S.mov = junta(S.mov || [], (d.Estoque_Mov || []).filter(m => !String(m.id).startsWith('venda:')).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
   S.pedidos = (d.Pedidos_Site || []).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
@@ -1247,11 +1257,289 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && sy
   window.addEventListener('scroll', esconder, { passive: true });
 })();
 
+// ===== Agenda de visitas, avisos no WhatsApp e radar do técnico =====
+// Visita = ida até o cliente (manutenção no local, buscar ou entregar a impressora) ou o cliente vindo buscar.
+// Os avisos abrem o WhatsApp com a mensagem pronta; você só aperta enviar.
+const TIPOS_VIS = {
+  manutencao: { n: 'Manutenção no local', c: 'Manutenção', vai: true },
+  coleta: { n: 'Buscar a impressora', c: 'Coleta', vai: true },
+  entrega: { n: 'Entregar a impressora', c: 'Entrega', vai: true },
+  retirada: { n: 'Cliente vem buscar', c: 'Retirada', vai: false }
+};
+const ST_VIS = { agendada: ['Agendada', 'aberta'], caminho: ['A caminho', 'orcamento'], chegou: ['No local', 'aprovada'], feita: ['Feita', 'concluida'], cancelada: ['Cancelada', 'recusada'] };
+const tagVis = st => `<span class="tag t-${ST_VIS[st]?.[1] || 'aberta'}">${esc(ST_VIS[st]?.[0] || st)}</span>`;
+const DSEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const diaSem = iso => { const [y, m, d] = iso.split('-').map(Number); return DSEM[new Date(y, m - 1, d).getDay()]; };
+const diaVis = iso => { if (!iso) return 'sem data'; const h = hoje(); return iso === h ? 'hoje' : iso === somaDias(h, 1) ? 'amanhã' : `${diaSem(iso)}, ${dBR(iso).slice(0, 5)}`; };
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+const quandoVis = v => `${diaVis(v.data)}${v.hora ? ' às ' + v.hora : ''}`;
+const empresa = () => S.cfg.nome || 'Bulk Ink Express';
+const tecNome = () => primeiro(S.cfg.responsavel) || 'O técnico';
+const osDaVis = v => v.osId ? S.os.find(x => x.id === v.osId) : null;
+const equipVis = v => { const o = osDaVis(v); return (o ? P.equipTxt(o.equip) : v.equip) || ''; };
+const visitas = () => S.visitas || (S.visitas = []);
+const ordemVis = (a, b) => (a.data || '9').localeCompare(b.data || '9') || (a.hora || '99').localeCompare(b.hora || '99');
+
+const MSG_VIS = {
+  agendado: v => {
+    const n = primeiro(v.cliente?.nome), q = `*${quandoVis(v)}*`, end = v.cliente?.endereco, eq = equipVis(v), imp = eq ? `impressora ${eq}` : 'impressora';
+    return {
+      manutencao: `Olá, ${n}! Sua visita de manutenção com a ${empresa()} está agendada para ${q}${end ? `, no endereço: ${end}` : ''}.\n\nNo dia, avisamos por aqui quando o técnico sair, com um link para acompanhar a chegada no mapa. Se precisar mudar o horário, é só responder esta mensagem.`,
+      coleta: `Olá, ${n}! Combinado: vamos buscar a sua ${imp} ${q}${end ? `, no endereço: ${end}` : ''}.\n\nNo dia, avisamos por aqui quando o técnico sair, com um link para acompanhar no mapa. Se precisar mudar o horário, é só responder.`,
+      entrega: `Olá, ${n}! Boa notícia: sua ${imp} está pronta e testada. ✅\n\nVamos entregar ${q}${end ? `, no endereço: ${end}` : ''}. No dia, mandamos por aqui o link para acompanhar o técnico no mapa. Se precisar mudar o horário, é só responder.`,
+      retirada: `Olá, ${n}! Boa notícia: sua ${imp} está pronta e testada. ✅\n\nPode retirar ${q} na ${empresa()}${S.cfg.endereco ? `: ${S.cfg.endereco}` : ''}. Se esse horário não der, responda aqui que a gente combina outro.`
+    }[v.tipo];
+  },
+  lembrete: v => {
+    const n = primeiro(v.cliente?.nome);
+    return v.tipo === 'retirada'
+      ? `Olá, ${n}! Lembrete: sua impressora está pronta para retirar *${quandoVis(v)}* na ${empresa()}${S.cfg.endereco ? `: ${S.cfg.endereco}` : ''}. Até já!`
+      : `Olá, ${n}! Lembrete da ${empresa()}: ${{ manutencao: 'a visita de manutenção', coleta: 'a coleta da sua impressora', entrega: 'a entrega da sua impressora' }[v.tipo]} está marcada para *${quandoVis(v)}*. Vai ter alguém no local? Se precisar mudar, é só responder.`;
+  },
+  caminho: (v, link) => `Olá, ${primeiro(v.cliente?.nome)}! ${tecNome()}, da ${empresa()}, *saiu agora* e está a caminho${v.cliente?.endereco ? ` de ${v.cliente.endereco}` : ''} para ${{ manutencao: 'a manutenção', coleta: 'buscar a impressora', entrega: 'entregar a impressora' }[v.tipo] || 'o atendimento'}.${link ? `\n\nAcompanhe a chegada em tempo real no mapa:\n${link}` : ''}`,
+  chegou: v => `Olá, ${primeiro(v.cliente?.nome)}! ${tecNome()}, da ${empresa()}, chegou ao local. 👋`
+};
+const AVISOS = {
+  agendado: v => v.tipo === 'retirada' ? 'Avisar que está pronta' : v.tipo === 'entrega' ? 'Avisar que está pronta e marcar entrega' : 'Confirmar o agendamento',
+  lembrete: () => 'Lembrete do dia',
+  chegou: () => 'Avisar que chegou'
+};
+function avisar(v, qual, link) {
+  const c = v.cliente || {};
+  if (digitos(c.tel).length < 10) { toast('Falta o WhatsApp do cliente nesta visita.'); return false; }
+  window.open(waLink(c.tel, MSG_VIS[qual](v, link)), '_blank', 'noopener');
+  (v.avisos = v.avisos || {})[qual] = agora();
+  (v.hist = v.hist || []).push({ q: agora(), t: `Aviso no WhatsApp: ${qual === 'caminho' ? 'técnico a caminho' : (AVISOS[qual] ? AVISOS[qual](v) : qual).toLowerCase()}` });
+  salvar();
+  return true;
+}
+
+// ----- Radar: o celular do técnico manda a posição a cada 20 s e o cliente acompanha no mapa -----
+const RAD = { watch: null, timer: null, wake: null, vid: null, pos: null, ult: 0, ok: 0, erro: '' };
+const novoToken = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+function linkRastreio(v) {
+  if (!syncOn() || !v.rastreio) return '';
+  const u = new URL('rastreio.html', location.href.split('#')[0]);
+  u.searchParams.set('t', v.rastreio); u.searchParams.set('s', S.cfg.sync.url); if (digitos(S.cfg.tel)) u.searchParams.set('w', (digitos(S.cfg.tel).length <= 11 ? '55' : '') + digitos(S.cfg.tel));
+  return u.toString();
+}
+async function manterTela() { try { if ('wakeLock' in navigator && !document.hidden) RAD.wake = await navigator.wakeLock.request('screen'); } catch (e) { RAD.wake = null; } }
+async function mandarPos(forca) {
+  const v = visitas().find(x => x.id === RAD.vid);
+  if (!v || !RAD.pos || !navigator.onLine) return barraRadar();
+  if (!forca && Date.now() - RAD.ult < 15000) return;
+  RAD.ult = Date.now();
+  try { await chamarScript({ acao: 'posicao', token: v.rastreio, lat: RAD.pos.latitude, lng: RAD.pos.longitude, prec: RAD.pos.accuracy }); RAD.ok = Date.now(); RAD.erro = ''; }
+  catch (e) { RAD.erro = String(e.message || e); }
+  barraRadar();
+}
+function ligarRadar(v) {
+  if (!('geolocation' in navigator)) { toast('Este aparelho não informa a localização.'); return false; }
+  pararRadar();
+  RAD.vid = v.id; RAD.pos = null; RAD.ult = 0; RAD.ok = 0; RAD.erro = '';
+  RAD.watch = navigator.geolocation.watchPosition(p => { RAD.pos = p.coords; mandarPos(); }, err => {
+    RAD.erro = err.code === 1 ? 'Sem permissão de localização. Libere a localização para este app nas configurações do navegador.' : 'Procurando o GPS…'; barraRadar();
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+  RAD.timer = setInterval(() => mandarPos(true), 20000);
+  manterTela();
+  chamarScript({ acao: 'posicao', token: v.rastreio, tecnico: tecNome(), cliente: primeiro(v.cliente?.nome), tipo: TIPOS_VIS[v.tipo].c, hora: v.hora || '', empresa: empresa(), tel: (digitos(S.cfg.tel).length <= 11 ? '55' : '') + digitos(S.cfg.tel) }).catch(e => { RAD.erro = String(e.message || e); barraRadar(); });
+  barraRadar();
+  return true;
+}
+function pararRadar() {
+  if (RAD.watch !== null) navigator.geolocation.clearWatch(RAD.watch);
+  clearInterval(RAD.timer); RAD.watch = RAD.timer = null;
+  if (RAD.wake) { RAD.wake.release().catch(() => {}); RAD.wake = null; }
+  RAD.vid = null; barraRadar();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && RAD.vid) { manterTela(); mandarPos(true); } });
+function barraRadar() {
+  let el = $('#radarBar');
+  const v = RAD.vid && visitas().find(x => x.id === RAD.vid);
+  const parada = !v && visitas().find(x => x.status === 'caminho' && x.rastreio && Date.now() - new Date(x.saiu || 0) < 6 * 3600e3);
+  if (!v && !parada) { if (el) el.remove(); document.body.classList.remove('radar-on'); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'radarBar'; document.body.appendChild(el); }
+  document.body.classList.add('radar-on');
+  if (parada) {
+    el.className = 'parado';
+    el.innerHTML = `<div><b>Radar parado</b><span>Visita de ${esc(primeiro(parada.cliente?.nome))}: o cliente não vê mais você no mapa.</span></div><button class="btn" data-radar="retomar" data-v="${parada.id}">Retomar</button>`;
+  } else {
+    const seg = RAD.ok ? Math.round((Date.now() - RAD.ok) / 1000) : null;
+    el.className = RAD.erro && !RAD.pos ? 'parado' : '';
+    el.innerHTML = `<div><b><i class="pulso"></i>Radar ligado · ${esc(primeiro(v.cliente?.nome))}</b><span>${RAD.erro ? esc(RAD.erro) : seg === null ? 'Pegando a localização…' : `Posição enviada há ${seg < 5 ? 'instantes' : seg + ' s'}.`} Deixe o app aberto na tela até chegar.</span></div><button class="btn" data-radar="cheguei" data-v="${v.id}">Cheguei</button>`;
+  }
+  el.onclick = e => {
+    const b = e.target.closest('[data-radar]'); if (!b) return;
+    const x = visitas().find(y => y.id === b.dataset.v); if (!x) return;
+    if (b.dataset.radar === 'retomar') { ligarRadar(x); toast('Radar ligado de novo.'); }
+    else marcarChegou(x);
+  };
+}
+setInterval(() => { if (RAD.vid) barraRadar(); }, 5000);
+// Desliga o radar desta visita (neste aparelho) e avisa o mapa do cliente que acabou.
+function encerrarRadar(v) {
+  if (RAD.vid === v.id) pararRadar();
+  if (v.rastreio && syncOn()) chamarScript({ acao: 'posicao', token: v.rastreio, fim: 1 }).catch(() => {});
+}
+async function marcarChegou(v) {
+  encerrarRadar(v);
+  v.status = 'chegou'; v.chegou = agora(); (v.hist = v.hist || []).push({ q: agora(), t: 'Técnico chegou ao local · radar desligado' });
+  await salvar(); barraRadar(); toast('Radar desligado. O cliente vê "chegou" no mapa.');
+  ir('#visita/' + v.id);
+}
+
+// ----- Telas -----
+const itemVis = v => `<a class="item" href="#visita/${v.id}"><div class="m"><b>${esc(v.hora || '--:--')} · ${esc(v.cliente?.nome || 'Sem nome')}</b><span>${esc(TIPOS_VIS[v.tipo]?.n || '')}${v.cliente?.endereco ? ' · ' + esc(v.cliente.endereco) : ''}</span>${tagVis(v.status)}</div><div class="r" style="font-size:13px">${esc(diaVis(v.data))}</div></a>`;
+const visHoje = () => visitas().filter(v => v.data === hoje() && ['agendada', 'caminho', 'chegou'].includes(v.status)).sort(ordemVis);
+
+telas.agenda = () => {
+  let f = 'proximas';
+  const h = hoje();
+  const filtros = {
+    proximas: ['Próximas', v => ['agendada', 'caminho', 'chegou'].includes(v.status) && (v.data || '') >= h],
+    atrasadas: ['Ficaram para trás', v => ['agendada', 'caminho', 'chegou'].includes(v.status) && (v.data || '') < h],
+    feitas: ['Feitas', v => v.status === 'feita'],
+    canceladas: ['Canceladas', v => v.status === 'cancelada']
+  };
+  main().innerHTML = `<h2>Agenda de visitas</h2>
+    <div class="btns" style="margin-bottom:12px"><button class="btn big" data-go="#visita/nova">+ Agendar visita</button></div>
+    ${!syncOn() ? '<div class="warn">Para o cliente acompanhar o técnico no mapa (radar), ligue a planilha em <a href="#ajustes">Ajustes > Sistema geral</a>. Os avisos no WhatsApp funcionam mesmo sem isso.</div>' : ''}
+    <div class="chips">${Object.entries(filtros).map(([k, [n]]) => `<button data-f="${k}" aria-pressed="${k === f}">${n}</button>`).join('')}</div><div id="lst"></div>`;
+  const draw = () => {
+    const arr = visitas().filter(filtros[f][1]).sort(ordemVis);
+    if (f === 'feitas' || f === 'canceladas') arr.reverse();
+    if (!arr.length) { $('#lst').innerHTML = `<p class="empty">${f === 'proximas' ? 'Nenhuma visita marcada. Toque em "Agendar visita", ou agende pela OS ou pelo pedido do site.' : 'Nada por aqui.'}</p>`; return; }
+    const grupos = new Map(); arr.forEach(v => { const k = v.data || ''; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(v); });
+    $('#lst').innerHTML = [...grupos].map(([d, vs]) => `<h3 style="margin:16px 0 8px">${esc(cap(diaVis(d)))}${d && !['hoje', 'amanhã'].includes(diaVis(d)) ? '' : d ? ` <span class="muted" style="font-weight:500;text-transform:none">${dBR(d)}</span>` : ''}</h3><div class="list">${vs.map(itemVis).join('')}</div>`).join('');
+  };
+  $('.chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; f = b.dataset.f; $$('.chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); };
+  $$('[data-go]').forEach(b => b.onclick = () => ir(b.dataset.go));
+  draw();
+};
+
+// #visita/nova (com window.__visita para vir preenchida) ou #visita/<id>/editar
+telas.visita_form = id => {
+  const pre = id === 'nova' ? window.__visita : null; window.__visita = null;
+  const nova = id === 'nova';
+  const v = nova ? Object.assign({ tipo: 'manutencao', data: hoje(), hora: '', cliente: {}, obs: '' }, pre || {}) : visitas().find(x => x.id === id);
+  if (!v) return ir('#agenda');
+  const os = osDaVis(v);
+  main().innerHTML = `<h2>${nova ? 'Agendar visita' : 'Editar visita'}</h2>
+  <form id="fv" autocomplete="off">
+    <div class="card"><h3>O que vai ser</h3><div class="tog">${Object.entries(TIPOS_VIS).map(([k, t]) => `<label><input type="radio" name="tipo" value="${k}" ${v.tipo === k ? 'checked' : ''}>${esc(t.n)}</label>`).join('')}</div>
+      ${os ? `<p class="muted" style="margin-bottom:0">Ligada à <a href="#os/${os.id}">OS ${num(os.num)}</a> · ${esc(equipTxt(os.equip))}</p>` : ''}${v.pedidoId ? '<p class="muted" style="margin-bottom:0">Veio de um pedido do site.</p>' : ''}${v.sugestao ? `<p class="muted" style="margin-bottom:0">O cliente pediu: <b>${esc(v.sugestao)}</b></p>` : ''}</div>
+    <div class="card"><h3>Dia e hora</h3><div class="g2m">
+      <label class="f">Dia *<input type="date" name="data" required value="${esc(v.data)}"></label>
+      <label class="f">Hora *<input type="time" name="hora" required step="900" value="${esc(v.hora)}"></label></div></div>
+    <div class="card"><h3>Cliente</h3>${clienteCampos(v.cliente)}
+      ${os ? '' : `<label class="f" style="margin-top:12px">Impressora (opcional)<input name="equip" placeholder="Ex.: Epson L3250" value="${esc(v.equip)}"></label>`}
+      <label class="f" style="margin-top:12px">Observação (opcional, só para você)<textarea name="obs" placeholder="Ex.: portão azul, falar com a Dona Ana">${esc(v.obs)}</textarea></label></div>
+    <div class="btns"><button class="btn big ok" type="submit">${nova ? 'Agendar' : 'Salvar'}</button><button class="btn sec" type="button" data-volta>Cancelar</button></div>
+  </form>`;
+  const form = $('#fv'); ligarCliente(form);
+  $('[data-volta]').onclick = () => history.back();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const d = { tipo: fd.get('tipo'), data: fd.get('data'), hora: fd.get('hora'), cliente: lerCliente(form), obs: String(fd.get('obs') || '').trim() };
+    if (!os) d.equip = String(fd.get('equip') || '').trim();
+    if (!d.cliente.nome) return toast('Falta o nome do cliente.');
+    let alvo;
+    if (nova) {
+      alvo = { id: uid(), status: 'agendada', criado: agora(), osId: v.osId || '', pedidoId: v.pedidoId || '', avisos: {}, hist: [{ q: agora(), t: `${TIPOS_VIS[d.tipo].n} agendada para ${dBR(d.data)} às ${d.hora}` }], ...d };
+      visitas().push(alvo);
+      if (alvo.osId) { const o = osDaVis(alvo); if (o) (o.hist = o.hist || []).push({ q: agora(), t: `${TIPOS_VIS[d.tipo].n} agendada: ${dBR(d.data)} às ${d.hora}` }); }
+      if (alvo.pedidoId) { const p = (S.pedidos || []).find(x => x.id === alvo.pedidoId); if (p && p.status === 'novo') { p.status = 'agendado'; p._mudou = true; } }
+    } else {
+      const mudouHora = v.data !== d.data || v.hora !== d.hora;
+      Object.assign(v, d); alvo = v;
+      if (mudouHora) { (v.hist = v.hist || []).push({ q: agora(), t: `Remarcada para ${dBR(d.data)} às ${d.hora}` }); if (v.avisos) delete v.avisos.agendado; }
+    }
+    await salvar();
+    ir('#visita/' + alvo.id + '/ok');
+  };
+};
+
+telas.visita_det = (id, ok) => {
+  const v = visitas().find(x => x.id === id); if (!v) return ir('#agenda');
+  if (ok) history.replaceState(null, '', '#visita/' + v.id);
+  const t = TIPOS_VIS[v.tipo] || TIPOS_VIS.manutencao, c = v.cliente || {}, os = osDaVis(v), av = v.avisos || {}, radarAqui = RAD.vid === v.id;
+  const quando = q => q ? `<small class="muted"> · enviado ${new Date(q).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small>` : '';
+  const ativa = ['agendada', 'caminho', 'chegou'].includes(v.status);
+  const link = linkRastreio(v);
+  let passo = '';
+  if (v.status === 'agendada') {
+    passo = `<h3>${t.vai ? 'Na hora de sair' : 'Quando o cliente chegar'}</h3>` + (t.vai
+      ? `<p class="muted" style="margin-top:-6px">${syncOn() ? 'Toque ao sair. O app liga o radar e depois você manda o link para o cliente acompanhar no mapa.' : 'Toque ao sair e mande o aviso. Para o cliente ver você no mapa, ligue a planilha em Ajustes > Sistema geral.'}</p><button class="btn big" data-a="sair">🚗 Estou saindo agora</button>`
+      : `<p class="muted" style="margin-top:-6px">Entregue a impressora e faça o recibo na OS.</p><button class="btn big ok" data-a="feita">✓ Cliente retirou</button>`);
+  } else if (v.status === 'caminho') {
+    passo = `<h3>A caminho</h3>${radarAqui ? `<p class="muted" style="margin-top:-6px">Radar ligado. Agora mande o link para ${esc(primeiro(c.nome))}. Depois volte para este app e deixe a tela aberta.</p>` : link ? '<div class="warn">O radar está parado neste aparelho. Toque em "Ligar o radar de novo" para o cliente voltar a ver você.</div>' : ''}
+      <div class="btns"><button class="btn wa big" data-a="aviso-caminho">${ICO.wa}${av.caminho ? 'Mandar o aviso de novo' : 'Avisar: técnico a caminho'}</button>${link && !radarAqui ? '<button class="btn sec" data-a="radar">Ligar o radar de novo</button>' : ''}</div>
+      ${link ? `<p class="muted" style="font-size:13px;word-break:break-all">Link do mapa: <a href="${esc(link)}" target="_blank" rel="noopener">abrir</a></p>` : '<p class="muted" style="font-size:13px">Dica: na conversa do WhatsApp, toque no clipe > Localização > Localização em tempo real, para o cliente ver você chegando.</p>'}
+      <button class="btn big ok" data-a="cheguei" style="margin-top:10px;width:100%">📍 Cheguei</button>`;
+  } else if (v.status === 'chegou') {
+    passo = `<h3>No local</h3><p class="muted" style="margin-top:-6px">Chegou ${new Date(v.chegou).toLocaleTimeString('pt-BR', { timeStyle: 'short' })}. O radar foi desligado.</p>
+      <div class="btns"><button class="btn big ok" data-a="feita">✓ Visita feita</button>${os ? `<button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button>` : v.tipo !== 'entrega' ? '<button class="btn sec" data-a="nova-os">Abrir OS (checklist)</button>' : ''}</div>`;
+  } else if (v.status === 'feita') {
+    passo = `<h3>Visita feita</h3><p class="muted" style="margin:0">${v.feita ? 'Em ' + new Date(v.feita).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}</p>${os ? `<div class="btns" style="margin-top:10px"><button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button></div>` : ''}`;
+  } else passo = `<h3>Visita cancelada</h3><button class="btn sec" data-a="reativar">Reativar</button>`;
+  main().innerHTML = `<h2>${esc(t.n)} ${tagVis(v.status)}</h2>
+    ${ok ? `<div class="done"><b>✓ Visita agendada!</b>Agora avise ${esc(primeiro(c.nome))} no WhatsApp:</div>` : ''}
+    <div class="card"><div class="hero"><span>Quando</span><b style="font-size:26px">${esc(cap(quandoVis(v)))}</b><span>${dBR(v.data)}</span></div></div>
+    ${ativa ? `<div class="card"><h3>Avisos para o cliente</h3><p class="muted" style="margin-top:-6px">Abre o WhatsApp com a mensagem pronta. Você só aperta enviar.</p>
+      <div style="display:grid;gap:8px">
+        <div><button class="btn wa" style="width:100%" data-a="aviso-agendado">${ICO.wa}${esc(AVISOS.agendado(v))}</button>${quando(av.agendado)}</div>
+        <div><button class="btn ${v.data === hoje() || v.data === somaDias(hoje(), 1) ? 'wa' : 'sec'}" style="width:100%" data-a="aviso-lembrete">${ICO.wa}Lembrete (${esc(diaVis(v.data))})</button>${quando(av.lembrete)}</div>
+        ${v.status === 'chegou' ? `<div><button class="btn sec" style="width:100%" data-a="aviso-chegou">${ICO.wa}Avisar que chegou</button>${quando(av.chegou)}</div>` : ''}
+      </div></div>` : ''}
+    <div class="card">${passo}</div>
+    <div class="card"><h3>Cliente</h3>
+      <div class="row"><span>Nome</span><span>${esc(c.nome)}</span></div>
+      ${c.tel ? `<div class="row"><span>WhatsApp</span><span><a href="${esc(waLink(c.tel, `Olá, ${primeiro(c.nome)}! Aqui é da ${empresa()}.`))}" target="_blank" rel="noopener">${esc(c.tel)}</a></span></div>` : '<div class="warn">Falta o WhatsApp do cliente. Toque em Editar para colocar.</div>'}
+      ${c.endereco ? `<div class="row"><span>Endereço</span><span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.endereco + ', ' + (S.cfg.cidade || 'São Luís - MA'))}" target="_blank" rel="noopener">${esc(c.endereco)} ↗</a></span></div>` : ''}
+      ${equipVis(v) ? `<div class="row"><span>Impressora</span><span>${esc(equipVis(v))}</span></div>` : ''}
+      ${os ? `<div class="row"><span>OS</span><span><a href="#os/${os.id}">nº ${num(os.num)}</a></span></div>` : ''}
+      ${v.obs ? `<div class="row"><span>Observação</span><span>${esc(v.obs)}</span></div>` : ''}
+    </div>
+    <div class="card"><h3>Histórico</h3>${(v.hist || []).slice().reverse().map(h => `<div class="row"><span>${new Date(h.q).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span><span>${esc(h.t)}</span></div>`).join('')}</div>
+    <div class="btns"><button class="btn sec" data-go="#visita/${v.id}/editar">Editar ou remarcar</button>${ativa ? '<button class="btn bad" data-a="cancelar">Cancelar visita</button>' : ''}<button class="btn bad" data-a="del">Excluir</button></div>`;
+  const reg = async (txt, patch) => { Object.assign(v, patch); (v.hist = v.hist || []).push({ q: agora(), t: txt }); await salvar(); render(); };
+  const acoes = {
+    'aviso-agendado': () => avisar(v, 'agendado') && render(),
+    'aviso-lembrete': () => avisar(v, 'lembrete') && render(),
+    'aviso-chegou': () => avisar(v, 'chegou') && render(),
+    'aviso-caminho': () => avisar(v, 'caminho', linkRastreio(v)) && render(),
+    sair: async () => {
+      if (syncOn()) { v.rastreio = v.rastreio || novoToken(); ligarRadar(v); }
+      await reg(syncOn() ? 'Saiu para a visita · radar ligado' : 'Saiu para a visita', { status: 'caminho', saiu: agora() });
+    },
+    radar: () => { ligarRadar(v); render(); },
+    cheguei: () => marcarChegou(v),
+    feita: async () => { encerrarRadar(v); await reg(v.tipo === 'retirada' ? 'Cliente retirou a impressora' : 'Visita feita', { status: 'feita', feita: agora() }); },
+    cancelar: async () => { if (!confirm('Cancelar esta visita?')) return; encerrarRadar(v); await reg('Visita cancelada', { status: 'cancelada' }); },
+    reativar: () => reg('Visita reativada', { status: 'agendada' }),
+    'nova-os': () => { window.__prefill = { origem: v.pedidoId ? 'Site' : ORIGENS[0], modo: 'visita', pedidoId: v.pedidoId || undefined, visitaId: v.id, cliente: { ...c }, defeito: v.defeito || '' }; ir('#atendimento/novo'); },
+    del: async () => { if (!confirm('Excluir esta visita? Isso não tem volta.')) return; encerrarRadar(v); S.visitas = visitas().filter(x => x !== v); marcarApagado('visita', v.id); await salvar(); barraRadar(); toast('Visita excluída.'); ir('#agenda'); }
+  };
+  main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
+};
+// Abre o formulário de visita já preenchido (a partir da OS ou do pedido do site)
+function agendarDe(dados) { window.__visita = dados; ir('#visita/nova'); }
+const visDaOS = o => visitas().filter(v => v.osId === o.id).sort(ordemVis);
+const cartaoVisitasOS = o => {
+  if (o.status === 'recusada') return '';
+  const vs = visDaOS(o), ativas = vs.filter(v => ['agendada', 'caminho', 'chegou'].includes(v.status));
+  const pronta = o.status === 'aprovada' && o.modo !== 'visita';
+  return `<div class="card"><h3>Visitas e avisos</h3>${vs.length ? `<div class="list" style="margin-bottom:10px">${vs.map(itemVis).join('')}</div>` : `<p class="muted" style="margin-top:-6px">${pronta ? 'Quando a impressora ficar pronta, marque a retirada ou a entrega: o cliente recebe o aviso no WhatsApp.' : 'Marque dia e hora para ir ao cliente: manutenção no local, buscar ou entregar a impressora.'}</p>`}
+    <div class="btns">${pronta && !ativas.some(v => ['entrega', 'retirada'].includes(v.tipo)) ? `<button class="btn ok" data-vis="retirada">Ficou pronta: cliente vem buscar</button><button class="btn" data-vis="entrega">Ficou pronta: entregar</button>` : ''}
+    <button class="btn sec" data-vis="${o.modo === 'visita' ? 'manutencao' : 'coleta'}">+ Agendar visita</button></div></div>`;
+};
+
 // ===== Navegação =====
 function render() {
   const [v, a, b] = (location.hash.slice(1) || 'inicio').split('/').map(decodeURIComponent);
   main().onclick = null; window.scrollTo(0, 0);
-  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio', locacoes: 'inicio', locacao: 'inicio', contrato: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
+  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio', locacoes: 'inicio', locacao: 'inicio', contrato: 'inicio', agenda: 'inicio', visita: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
   $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.n === navSel));
   if (v === 'os' && a) return telas.os_det(a);
   if (v === 'atendimento') return telas.atendimento(a || 'novo', b);
@@ -1263,6 +1551,7 @@ function render() {
   if (v === 'negocio') return telas.negocio();
   if (v === 'locacao') return a === 'novo' ? telas.locacao_form('novo') : b === 'editar' ? telas.locacao_form(a) : telas.locacao_det(a);
   if (v === 'contrato' && a) return telas.contrato(a);
+  if (v === 'visita') return a === 'nova' ? telas.visita_form('nova') : b === 'editar' ? telas.visita_form(a) : telas.visita_det(a, b === 'ok');
   if (v === 'ajustes') return telas.ajustes(a);
   (telas[v] || telas.inicio)();
 }
@@ -1272,7 +1561,7 @@ window.addEventListener('hashchange', render);
   await Promise.all([carregar(), carregarLogo()]);
   travar();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  render();
+  render(); barraRadar();
   if (syncOn()) sincronizar();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 })();

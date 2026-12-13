@@ -1124,7 +1124,7 @@ function travar() {
   if (!S.cfg.pinHash || travado) return;
   travado = true;
   const el = document.createElement('div'); el.id = 'lock';
-  el.innerHTML = `<div class="lock-box"><img src="app-icone.svg" alt="" width="64" height="64"><h2>App de Manutenção</h2><p class="muted">Digite a sua senha</p>
+  el.innerHTML = `<div class="lock-box"><img src="logo-icone.svg" alt="" width="64" height="64"><h2>App de Manutenção</h2><p class="muted">Digite a sua senha</p>
     <form id="lockf"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="Senha" maxlength="12" required><button class="btn big" type="submit">Entrar</button></form>
     <p id="lockmsg" class="muted" style="color:#d64545;min-height:1.4em"></p><button type="button" class="linkbtn" id="esqueci">Esqueci a senha</button></div>`;
   document.body.appendChild(el); document.body.classList.add('locked');

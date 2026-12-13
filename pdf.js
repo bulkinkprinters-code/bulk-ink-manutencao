@@ -61,7 +61,7 @@ class Doc {
   font(size, bold, color) { const d = this.doc; d.setFont('helvetica', bold ? 'bold' : 'normal'); d.setFontSize(size); d.setTextColor(color || NAVY); return d; }
   topo() {
     const d = this.doc, c = this.cfg;
-    if (this.logo) d.addImage(this.logo, 'PNG', ML, 10, 46, 11);
+    if (this.logo) d.addImage(this.logo, 'PNG', ML, 10, 50, 9.95);
     else { this.font(15, true); d.text(t(c.nome || 'Bulk Ink Express'), ML, 18); }
     const r = W - ML;
     this.font(9, true).text('Assistência técnica EcoTank', r, 12.5, { align: 'right' });

@@ -401,6 +401,7 @@ telas.os_det = id => {
   }[o.status];
   main().innerHTML = `<h2>OS ${num(o.num)} ${tag(o.status)}</h2>
     <div class="card">${passo}</div>
+    ${['aprovada', 'concluida'].includes(o.status) ? cartaoPedirAval(o, `OS nº ${num(o.num)}`) : ''}
     ${cartaoVisitasOS(o)}
     <div class="card"><h3>Documentos em PDF</h3><div class="btns">
       <button class="btn sec" data-a="pdf-os">${ICO.doc}OS (uso interno)</button><button class="btn sec" data-a="pdf-ck">${ICO.doc}Checklist</button><button class="btn sec" data-a="pdf-orc">${ICO.doc}Orçamento</button>${rec ? `<button class="btn sec" data-go="#recibo/${rec.id}">${ICO.doc}Recibo</button>` : ''}
@@ -431,6 +432,7 @@ telas.os_det = id => {
     'pdf-orc': () => abrirArquivo(pdfOrc(), nomeArq('Orcamento', o.num, c.nome)),
     'orc-wa': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('wa', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por WhatsApp', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
     'orc-mail': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('email', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por e-mail', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
+    'pedir-aval': () => pedirAval(o, `OS nº ${num(o.num)}`),
     aprovar: async () => {
       await reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje() });
       if (!visDaOS(o).some(v => ['agendada', 'caminho', 'chegou'].includes(v.status)) && confirm(o.modo === 'visita' ? 'Cliente aprovou! Quer marcar agora o dia e a hora da visita?' : 'Cliente aprovou! Precisa buscar a impressora na casa do cliente? Toque OK para marcar o dia e a hora.')) visOS(o.modo === 'visita' ? 'manutencao' : 'coleta');
@@ -513,6 +515,7 @@ telas.venda_det = id => {
   const rec = v.reciboId && S.recibos.find(r => r.id === v.reciboId), c = v.cliente || {};
   main().innerHTML = `<h2>Venda ${num(v.num)}</h2>
     <div class="card">${rec ? `<h3>Recibo feito</h3><p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><p>${garTag(rec)}</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<h3>Próximo passo: recibo</h3><p class="muted">O cliente assina na tela e você já envia por WhatsApp ou e-mail.</p><button class="btn big ok" data-go="#recibo-novo/venda/${v.id}">Fazer recibo</button>`}</div>
+    ${cartaoPedirAval(v, `Venda nº ${num(v.num)}`)}
     <div class="card"><h3>Cliente</h3><div class="row"><span>Nome</span><span><a href="#cliente/${encodeURIComponent(chaveCli(c))}">${esc(c.nome)}</a></span></div>${c.tel ? `<div class="row"><span>Telefone</span><span>${esc(c.tel)}</span></div>` : ''}</div>
     <div class="card"><h3>Itens</h3>${v.itens.map(i => `<div class="row"><span>${esc(i.qtd)}× ${esc(i.desc || i.cat)} <small>(${esc(i.cat)})</small></span><span>${brl((i.valor || 0) * i.qtd)}</span></div>`).join('')}
       ${v.equip && (v.equip.modelo || v.equip.serie) ? `<div class="row"><span>Impressora</span><span>${esc(equipTxt(v.equip))}${v.equip.serie ? ' · série ' + esc(v.equip.serie) : ''}</span></div>` : ''}
@@ -521,6 +524,7 @@ telas.venda_det = id => {
     <div class="btns"><button class="btn sec" data-go="#venda/${v.id}/editar">Editar venda</button><button class="btn bad" data-a="del">Excluir venda</button></div>`;
   main().onclick = async ev => {
     const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go);
+    if (b.dataset.a === 'pedir-aval') return pedirAval(v, `Venda nº ${num(v.num)}`);
     if (b.dataset.a === 'del' && confirm(`Excluir a venda ${num(v.num)}?`)) { S.vendas = S.vendas.filter(x => x !== v); marcarApagado('venda', v.id); await salvar(); ir('#vendas'); }
   };
 };
@@ -1536,6 +1540,17 @@ telas.visita_det = (id, ok) => {
   };
   main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
 };
+// Pedido de avaliação em qualquer serviço (OS de bancada ou no local, venda): usa o recibo, se houver; senão, a própria OS/venda.
+const alvoAvalDe = (dono, ref) => reciboDe(dono) || { id: dono.id, cliente: dono.cliente, ref, avalPedida: dono.avalPedida };
+const cartaoPedirAval = (dono, ref) => { const r = alvoAvalDe(dono, ref), a = avalDe(r); return `<div class="card"><h3>Avaliação do cliente</h3>${a ? `<p style="margin:0"><span class="stars">${estrelas(a.nota)}</span> <b>${a.nota} de 5</b>${a.comentario ? ` · "${esc(a.comentario)}"` : ''}</p>` : `<p class="muted" style="margin-top:-6px">${r.avalPedida ? `Pedido enviado em ${dBR(r.avalPedida)}.` : 'Mande o link para o cliente dar uma nota de 1 a 5 estrelas.'}</p><button class="btn wa" data-a="pedir-aval">${ICO.wa}${r.avalPedida ? 'Pedir de novo' : 'Pedir avaliação'}</button>`}</div>`; };
+async function pedirAval(dono, ref) {
+  const r = alvoAvalDe(dono, ref), c = dono.cliente || {};
+  if (digitos(c.tel).length < 10) return toast('Falta o WhatsApp do cliente.');
+  window.open(waLink(c.tel, msgAval(r)), '_blank', 'noopener');
+  if (r.num) r.avalPedida = r.avalPedida || hoje(); else dono.avalPedida = dono.avalPedida || hoje();
+  (dono.hist = dono.hist || []).push({ q: agora(), t: 'Pedido de avaliação enviado' });
+  await salvar(); render();
+}
 // Avaliação depois da visita: usa o recibo da OS, se já existir; senão, a própria visita.
 const avalAlvo = v => { const o = osDaVis(v), r = o && reciboDe(o); return r || { id: v.id, cliente: v.cliente, ref: TIPOS_VIS[v.tipo].n + (equipVis(v) ? ' · ' + equipVis(v) : ''), avalPedida: v.avalPedida }; };
 // Abre o formulário de visita já preenchido (a partir da OS ou do pedido do site)

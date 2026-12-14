@@ -1315,34 +1315,45 @@ function avisar(v, qual, link) {
 }
 
 // ----- Radar: o celular do técnico manda a posição a cada 20 s e o cliente acompanha no mapa -----
+// A posição passa pelo ntfy.sh (serviço gratuito e de código aberto), num canal com código secreto e único por visita.
+// Não depende da planilha. Só quem tem o link vê.
+const RADAR_SRV = 'https://ntfy.sh/';
 const RAD = { watch: null, timer: null, wake: null, vid: null, pos: null, ult: 0, ok: 0, erro: '' };
 const novoToken = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+const distM = (a, b) => { const r = x => x * Math.PI / 180, dLa = r(b.latitude - a.latitude), dLo = r(b.longitude - a.longitude); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(dLo / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
+const telEmp = () => (digitos(S.cfg.tel).length <= 11 ? '55' : '') + digitos(S.cfg.tel);
 function linkRastreio(v) {
-  if (!syncOn() || !v.rastreio) return '';
+  if (!v.rastreio) return '';
   const u = new URL('rastreio.html', location.href.split('#')[0]);
-  u.searchParams.set('t', v.rastreio); u.searchParams.set('s', S.cfg.sync.url); if (digitos(S.cfg.tel)) u.searchParams.set('w', (digitos(S.cfg.tel).length <= 11 ? '55' : '') + digitos(S.cfg.tel));
+  u.searchParams.set('t', v.rastreio); if (digitos(S.cfg.tel)) u.searchParams.set('w', telEmp());
   return u.toString();
+}
+async function publicarPos(v, extra) {
+  const corpo = { tec: tecNome(), cli: primeiro(v.cliente?.nome), tipo: TIPOS_VIS[v.tipo].c, hora: v.hora || '', emp: empresa(), tel: telEmp(), q: Date.now(), ...extra };
+  const r = await fetch(RADAR_SRV + 'bie-' + v.rastreio, { method: 'POST', body: JSON.stringify(corpo) });
+  if (!r.ok) throw new Error(r.status === 429 ? 'Muitos envios seguidos, tentando de novo…' : 'Falha ao enviar a posição (' + r.status + ')');
 }
 async function manterTela() { try { if ('wakeLock' in navigator && !document.hidden) RAD.wake = await navigator.wakeLock.request('screen'); } catch (e) { RAD.wake = null; } }
 async function mandarPos(forca) {
   const v = visitas().find(x => x.id === RAD.vid);
   if (!v || !RAD.pos || !navigator.onLine) return barraRadar();
-  if (!forca && Date.now() - RAD.ult < 15000) return;
-  RAD.ult = Date.now();
-  try { await chamarScript({ acao: 'posicao', token: v.rastreio, lat: RAD.pos.latitude, lng: RAD.pos.longitude, prec: RAD.pos.accuracy }); RAD.ok = Date.now(); RAD.erro = ''; }
-  catch (e) { RAD.erro = String(e.message || e); }
+  // Economiza envios (o serviço gratuito tem limite diário): manda quando andou 40 m (no máx. a cada 25 s) ou a cada 90 s parado.
+  const dt = Date.now() - RAD.ult, an = RAD.env ? distM(RAD.env, RAD.pos) : 1e9;
+  if (RAD.ult && !(dt >= 25000 && an >= 40) && dt < 90000) return barraRadar();
+  RAD.ult = Date.now(); RAD.env = { latitude: RAD.pos.latitude, longitude: RAD.pos.longitude };
+  try { await publicarPos(v, { lat: Math.round(RAD.pos.latitude * 1e6) / 1e6, lng: Math.round(RAD.pos.longitude * 1e6) / 1e6, prec: Math.round(RAD.pos.accuracy || 0) }); RAD.ok = Date.now(); RAD.erro = ''; }
+  catch (e) { RAD.erro = navigator.onLine ? String(e.message || e) : 'Sem internet no momento.'; }
   barraRadar();
 }
 function ligarRadar(v) {
   if (!('geolocation' in navigator)) { toast('Este aparelho não informa a localização.'); return false; }
   pararRadar();
-  RAD.vid = v.id; RAD.pos = null; RAD.ult = 0; RAD.ok = 0; RAD.erro = '';
+  RAD.vid = v.id; RAD.pos = null; RAD.ult = 0; RAD.ok = 0; RAD.erro = ''; RAD.env = null;
   RAD.watch = navigator.geolocation.watchPosition(p => { RAD.pos = p.coords; mandarPos(); }, err => {
     RAD.erro = err.code === 1 ? 'Sem permissão de localização. Libere a localização para este app nas configurações do navegador.' : 'Procurando o GPS…'; barraRadar();
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
-  RAD.timer = setInterval(() => mandarPos(true), 20000);
+  RAD.timer = setInterval(() => mandarPos(), 15000);
   manterTela();
-  chamarScript({ acao: 'posicao', token: v.rastreio, tecnico: tecNome(), cliente: primeiro(v.cliente?.nome), tipo: TIPOS_VIS[v.tipo].c, hora: v.hora || '', empresa: empresa(), tel: (digitos(S.cfg.tel).length <= 11 ? '55' : '') + digitos(S.cfg.tel) }).catch(e => { RAD.erro = String(e.message || e); barraRadar(); });
   barraRadar();
   return true;
 }
@@ -1352,7 +1363,7 @@ function pararRadar() {
   if (RAD.wake) { RAD.wake.release().catch(() => {}); RAD.wake = null; }
   RAD.vid = null; barraRadar();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && RAD.vid) { manterTela(); mandarPos(true); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && RAD.vid) { manterTela(); mandarPos(); } });
 function barraRadar() {
   let el = $('#radarBar');
   const v = RAD.vid && visitas().find(x => x.id === RAD.vid);
@@ -1365,7 +1376,7 @@ function barraRadar() {
     el.innerHTML = `<div><b>Radar parado</b><span>Visita de ${esc(primeiro(parada.cliente?.nome))}: o cliente não vê mais você no mapa.</span></div><button class="btn" data-radar="retomar" data-v="${parada.id}">Retomar</button>`;
   } else {
     const seg = RAD.ok ? Math.round((Date.now() - RAD.ok) / 1000) : null;
-    el.className = RAD.erro && !RAD.pos ? 'parado' : '';
+    el.className = RAD.erro && !RAD.ok ? 'parado' : '';
     el.innerHTML = `<div><b><i class="pulso"></i>Radar ligado · ${esc(primeiro(v.cliente?.nome))}</b><span>${RAD.erro ? esc(RAD.erro) : seg === null ? 'Pegando a localização…' : `Posição enviada há ${seg < 5 ? 'instantes' : seg + ' s'}.`} Deixe o app aberto na tela até chegar.</span></div><button class="btn" data-radar="cheguei" data-v="${v.id}">Cheguei</button>`;
   }
   el.onclick = e => {
@@ -1379,7 +1390,7 @@ setInterval(() => { if (RAD.vid) barraRadar(); }, 5000);
 // Desliga o radar desta visita (neste aparelho) e avisa o mapa do cliente que acabou.
 function encerrarRadar(v) {
   if (RAD.vid === v.id) pararRadar();
-  if (v.rastreio && syncOn()) chamarScript({ acao: 'posicao', token: v.rastreio, fim: 1 }).catch(() => {});
+  if (v.rastreio && v.status !== 'agendada') publicarPos(v, { fim: 1 }).catch(() => {});
 }
 async function marcarChegou(v) {
   encerrarRadar(v);
@@ -1403,7 +1414,6 @@ telas.agenda = () => {
   };
   main().innerHTML = `<h2>Agenda de visitas</h2>
     <div class="btns" style="margin-bottom:12px"><button class="btn big" data-go="#visita/nova">+ Agendar visita</button></div>
-    ${!syncOn() ? '<div class="warn">Para o cliente acompanhar o técnico no mapa (radar), ligue a planilha em <a href="#ajustes">Ajustes > Sistema geral</a>. Os avisos no WhatsApp funcionam mesmo sem isso.</div>' : ''}
     <div class="chips">${Object.entries(filtros).map(([k, [n]]) => `<button data-f="${k}" aria-pressed="${k === f}">${n}</button>`).join('')}</div><div id="lst"></div>`;
   const draw = () => {
     const arr = visitas().filter(filtros[f][1]).sort(ordemVis);
@@ -1470,7 +1480,7 @@ telas.visita_det = (id, ok) => {
   let passo = '';
   if (v.status === 'agendada') {
     passo = `<h3>${t.vai ? 'Na hora de sair' : 'Quando o cliente chegar'}</h3>` + (t.vai
-      ? `<p class="muted" style="margin-top:-6px">${syncOn() ? 'Toque ao sair. O app liga o radar e depois você manda o link para o cliente acompanhar no mapa.' : 'Toque ao sair e mande o aviso. Para o cliente ver você no mapa, ligue a planilha em Ajustes > Sistema geral.'}</p><button class="btn big" data-a="sair">🚗 Estou saindo agora</button>`
+      ? `<p class="muted" style="margin-top:-6px">Toque ao sair. O app liga o radar e depois você manda o link para o cliente acompanhar no mapa.</p><button class="btn big" data-a="sair">🚗 Estou saindo agora</button>`
       : `<p class="muted" style="margin-top:-6px">Entregue a impressora e faça o recibo na OS.</p><button class="btn big ok" data-a="feita">✓ Cliente retirou</button>`);
   } else if (v.status === 'caminho') {
     passo = `<h3>A caminho</h3>${radarAqui ? `<p class="muted" style="margin-top:-6px">Radar ligado. Agora mande o link para ${esc(primeiro(c.nome))}. Depois volte para este app e deixe a tela aberta.</p>` : link ? '<div class="warn">O radar está parado neste aparelho. Toque em "Ligar o radar de novo" para o cliente voltar a ver você.</div>' : ''}
@@ -1482,6 +1492,8 @@ telas.visita_det = (id, ok) => {
       <div class="btns"><button class="btn big ok" data-a="feita">✓ Visita feita</button>${os ? `<button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button>` : v.tipo !== 'entrega' ? '<button class="btn sec" data-a="nova-os">Abrir OS (checklist)</button>' : ''}</div>`;
   } else if (v.status === 'feita') {
     passo = `<h3>Visita feita</h3><p class="muted" style="margin:0">${v.feita ? 'Em ' + new Date(v.feita).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}</p>${os ? `<div class="btns" style="margin-top:10px"><button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button></div>` : ''}`;
+    const rAv = avalAlvo(v), aAv = avalDe(rAv), pedida = rAv.avalPedida;
+    passo += `<h3 style="margin-top:16px">Avaliação do cliente</h3>${aAv ? `<p style="margin:0"><span class="stars">${estrelas(aAv.nota)}</span> <b>${aAv.nota} de 5</b>${aAv.comentario ? ` · "${esc(aAv.comentario)}"` : ''}</p>` : `<p class="muted" style="margin-top:-6px">${pedida ? `Pedido enviado em ${dBR(pedida)}.` : 'Mande o link para o cliente dar uma nota de 1 a 5 estrelas.'}</p><button class="btn wa" data-a="aval">${ICO.wa}${pedida ? 'Pedir de novo' : 'Pedir avaliação'}</button>`}`;
   } else passo = `<h3>Visita cancelada</h3><button class="btn sec" data-a="reativar">Reativar</button>`;
   main().innerHTML = `<h2>${esc(t.n)} ${tagVis(v.status)}</h2>
     ${ok ? `<div class="done"><b>✓ Visita agendada!</b>Agora avise ${esc(primeiro(c.nome))} no WhatsApp:</div>` : ''}
@@ -1510,10 +1522,11 @@ telas.visita_det = (id, ok) => {
     'aviso-chegou': () => avisar(v, 'chegou') && render(),
     'aviso-caminho': () => avisar(v, 'caminho', linkRastreio(v)) && render(),
     sair: async () => {
-      if (syncOn()) { v.rastreio = v.rastreio || novoToken(); ligarRadar(v); }
-      await reg(syncOn() ? 'Saiu para a visita · radar ligado' : 'Saiu para a visita', { status: 'caminho', saiu: agora() });
+      v.rastreio = novoToken(); ligarRadar(v);
+      await reg('Saiu para a visita · radar ligado', { status: 'caminho', saiu: agora() });
     },
     radar: () => { ligarRadar(v); render(); },
+    aval: async () => { const r = avalAlvo(v); if (digitos(c.tel).length < 10) return toast('Falta o WhatsApp do cliente nesta visita.'); window.open(waLink(c.tel, msgAval(r)), '_blank', 'noopener'); if (r === v || !r.num) v.avalPedida = v.avalPedida || hoje(); else r.avalPedida = r.avalPedida || hoje(); (v.hist = v.hist || []).push({ q: agora(), t: 'Pedido de avaliação enviado' }); await salvar(); render(); },
     cheguei: () => marcarChegou(v),
     feita: async () => { encerrarRadar(v); await reg(v.tipo === 'retirada' ? 'Cliente retirou a impressora' : 'Visita feita', { status: 'feita', feita: agora() }); },
     cancelar: async () => { if (!confirm('Cancelar esta visita?')) return; encerrarRadar(v); await reg('Visita cancelada', { status: 'cancelada' }); },
@@ -1523,6 +1536,8 @@ telas.visita_det = (id, ok) => {
   };
   main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };
 };
+// Avaliação depois da visita: usa o recibo da OS, se já existir; senão, a própria visita.
+const avalAlvo = v => { const o = osDaVis(v), r = o && reciboDe(o); return r || { id: v.id, cliente: v.cliente, ref: TIPOS_VIS[v.tipo].n + (equipVis(v) ? ' · ' + equipVis(v) : ''), avalPedida: v.avalPedida }; };
 // Abre o formulário de visita já preenchido (a partir da OS ou do pedido do site)
 function agendarDe(dados) { window.__visita = dados; ir('#visita/nova'); }
 const visDaOS = o => visitas().filter(v => v.osId === o.id).sort(ordemVis);

@@ -43,9 +43,11 @@ header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
 <script>
 (function () {
   'use strict';
-  const q = new URLSearchParams(location.search), token = q.get('t') || '', url = q.get('s') || '';
+  const q = new URLSearchParams(location.search), token = (q.get('t') || '').toLowerCase();
   const $ = s => document.querySelector(s);
-  const okUrl = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url);
+  const okUrl = /^[a-f0-9]{24}$/.test(token);
+  // A posição chega pelo ntfy.sh (gratuito, código aberto), no canal secreto desta visita.
+  const CANAL = 'https://ntfy.sh/bie-' + token + '/json?poll=1&since=latest';
   const fim = (big, t, txt) => { document.body.innerHTML = `<header><img src="logo-doc.png" alt="Bulk Ink Express"><div><b>Bulk Ink Express</b></div></header><div class="msg"><div><div class="big">${big}</div><h2 style="color:#0B1F3A">${t}</h2><p style="color:#5f6b78">${txt}</p>${tel ? `<a class="btn wa" href="https://wa.me/${tel}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ''}</div></div>`; clearInterval(timer); };
   let tel = (q.get('w') || '').replace(/\D/g, ''), timer = null, primeira = true, eu = null, euMk = null, tecMk = null, ult = null;
   if (!token || !okUrl) return fim('🔗', 'Link incompleto', 'Peça o link de novo para a Bulk Ink Express.');
@@ -61,11 +63,21 @@ header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
     if (eu) { const d = km(eu, p) * 1.3; const min = Math.max(1, Math.round(d / 25 * 60)); linhas.unshift(d < 0.15 ? '<b>Está chegando!</b>' : `Está a cerca de <b>${d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1).replace('.', ',') + ' km'}</b> de você, uns <b>${min} min</b> pelo trânsito normal.`); }
     $('#info').innerHTML = linhas.join(' ');
   }
+  async function lerUltima() {
+    const r = await fetch(CANAL, { cache: 'no-store' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const linhas = (await r.text()).trim().split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(m => m && m.event === 'message');
+    if (!linhas.length) return null;
+    const m = linhas[linhas.length - 1], d = JSON.parse(m.message || '{}');
+    d.haSeg = Math.max(0, Math.round(Date.now() / 1000 - (m.time || 0)));
+    return d;
+  }
   async function buscar() {
     try {
-      const r = await fetch(url + '?rastreio=' + encodeURIComponent(token), { cache: 'no-store' });
-      const j = await r.json();
-      if (!j.ok) return fim(j.erro === 'fim' ? '✅' : '🔎', j.erro === 'fim' ? 'Acompanhamento encerrado' : 'Não encontramos este acompanhamento', j.erro === 'fim' ? 'Esta visita já terminou. Obrigado por escolher a Bulk Ink Express!' : 'O técnico talvez ainda não tenha saído. Tente abrir o link de novo daqui a pouco.');
+      const d = await lerUltima();
+      if (!d) { $('#st').textContent = 'Aguardando o técnico sair…'; $('#pulso').className = 'pulso off'; $('#info').textContent = 'Assim que o técnico sair, ele aparece aqui no mapa. Esta página se atualiza sozinha.'; return; }
+      if ((d.fim && d.haSeg > 1800) || d.haSeg > 6 * 3600) return fim('✅', 'Acompanhamento encerrado', 'Esta visita já terminou. Obrigado por escolher a Bulk Ink Express!');
+      const j = { ok: true, chegou: !!d.fim, tec: d.tec, tipo: d.tipo, hora: d.hora, tel: d.tel, pos: d.lat !== undefined ? { lat: d.lat, lng: d.lng, prec: d.prec, haSeg: d.haSeg } : (ult && ult.pos) };
       ult = j;
       if (j.tel) tel = j.tel;
       if (tel) { $('#wa').href = `https://wa.me/${tel}`; $('#wa').hidden = false; }
@@ -74,7 +86,7 @@ header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
       if (j.chegou) { $('#st').textContent = 'Chegou ao local 👋'; $('#pulso').className = 'pulso'; $('#info').textContent = 'O técnico já está aí. Bom atendimento!'; clearInterval(timer); }
       else if (!j.pos) { $('#st').textContent = 'Aguardando o GPS do técnico…'; $('#pulso').className = 'pulso off'; }
       else {
-        const parado = j.pos.haSeg > 120;
+        const parado = j.pos.haSeg > 150;
         $('#st').textContent = parado ? 'Sinal do técnico fraco no momento' : 'A caminho';
         $('#pulso').className = parado ? 'pulso off' : 'pulso';
       }

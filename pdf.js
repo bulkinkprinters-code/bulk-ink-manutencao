@@ -236,6 +236,7 @@ class Doc {
       d.setPage(i);
       this.font(7.6, true).text(t(txt), W / 2, 289, { align: 'center' });
       if (n > 1) this.font(7, false, GREY).text(`Página ${i} de ${n}`, W - ML, 289, { align: 'right' });
+      this.font(6, false, GREY).text(t('Dados pessoais usados só para este atendimento, a garantia e as obrigações fiscais (LGPD, Lei 13.709/2018). Para corrigir ou apagar, fale conosco no WhatsApp.'), W / 2, 293, { align: 'center' });
     }
   }
   blob() { return this.doc.output('blob'); }

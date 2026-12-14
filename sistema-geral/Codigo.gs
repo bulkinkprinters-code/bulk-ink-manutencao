@@ -7,6 +7,8 @@
  *  1. Na planilha: Extensões > Apps Script. Apague o que estiver lá e cole este código. Salve.
  *  2. No topo, escolha a função "configurar" e clique em Executar. Autorize com a sua conta Google.
  *     Ela cria as abas e mostra a CHAVE do app na aba "Config".
+ *     Segurança: deixe a planilha em Compartilhar > Acesso geral: "Restrito". O script continua funcionando.
+ *     Para trocar a chave (se alguém viu): execute "trocarChave" e cole a nova no app.
  *  3. Implantar > Nova implantação > tipo "App da Web".
  *     Executar como: Eu. Quem pode acessar: Qualquer pessoa. Implantar.
  *  4. Copie o endereço do App da Web (termina em /exec) e cole no app, em Ajustes > Sistema geral, junto com a chave.
@@ -40,7 +42,7 @@ function configurar() {
   });
   const p = PropertiesService.getScriptProperties();
   let k = p.getProperty('CHAVE');
-  if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(); p.setProperty('CHAVE', k); }
+  if (!k || k.length < CHAVE_TAM) { k = novaChaveTxt(); p.setProperty('CHAVE', k); } // chave antiga e curta: troca por uma longa
   const c = ss.getSheetByName('Config') || ss.insertSheet('Config', 0);
   c.getRange('A1:B3').setValues([['Chave do app', k], ['Onde colar', 'No app: Ajustes > Sistema geral'], ['Não apague as abas', 'O app usa os nomes delas']]);
   c.getRange('A1:A3').setFontWeight('bold'); c.autoResizeColumns(1, 2);
@@ -49,12 +51,36 @@ function configurar() {
   return k;
 }
 
-const chave = () => PropertiesService.getScriptProperties().getProperty('CHAVE');
+// ===== Chave do app =====
+// 32 letras/números aleatórios. Ninguém consegue adivinhar. Para trocar a qualquer hora: execute "trocarChave".
+const CHAVE_TAM = 32;
+const novaChaveTxt = () => (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, CHAVE_TAM).toUpperCase();
+function trocarChave() {
+  PropertiesService.getScriptProperties().setProperty('CHAVE', novaChaveTxt());
+  return configurar(); // escreve a chave nova na aba Config
+}
+const chave = () => PropertiesService.getScriptProperties().getProperty('CHAVE') || '';
+const chaveOk = c => { const k = chave(); return !!k && typeof c === 'string' && c === k; };
+
+// ===== Anti-spam: limite de pedidos do site e de avaliações por hora =====
+// Conta quantos chegaram na última hora. Passou do limite, ignora em silêncio até a hora seguinte.
+const LIMITE_HORA = { pedido: 30, avaliacao: 40 };
+function dentroDoLimite(tipo) {
+  const c = CacheService.getScriptCache(), k = 'lim_' + tipo + '_' + Math.floor(Date.now() / 3600000);
+  const n = Number(c.get(k) || 0) + 1; c.put(k, String(n), 3700);
+  return n <= LIMITE_HORA[tipo];
+}
+// O mesmo telefone mandando de novo em menos de 10 minutos não cria outra linha.
+function repetido(tipo, id) {
+  if (!id) return false;
+  const c = CacheService.getScriptCache(), k = 'rep_' + tipo + '_' + id;
+  if (c.get(k)) return true; c.put(k, '1', 600); return false;
+}
 const saida = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 
 function doGet(e) {
   if (e && e.parameter && e.parameter.rastreio) return saida(verRastreio(e.parameter.rastreio));
-  if (!e || !e.parameter || e.parameter.chave !== chave()) return saida({ ok: false, erro: 'chave' });
+  if (!e || !e.parameter || !chaveOk(e.parameter.chave)) return saida({ ok: false, erro: 'chave' });
   return saida({ ok: true, dados: tudo() });
 }
 
@@ -62,12 +88,12 @@ function doPost(e) {
   let d;
   try { d = JSON.parse(e.postData.contents); } catch (err) { return saida({ ok: false, erro: 'dados' }); }
   // Posição do técnico a caminho: rápido, sem trava, não mexe na planilha.
-  if (d.acao === 'posicao') return saida(d.chave === chave() ? gravarPosicao(d) : { ok: false, erro: 'chave' });
+  if (d.acao === 'posicao') return saida(chaveOk(d.chave) ? gravarPosicao(d) : { ok: false, erro: 'chave' });
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
   try {
     if (d.acao === 'pedido_site') return saida(novoPedido(d.pedido || {}));
     if (d.acao === 'avaliacao') return saida(novaAvaliacao(d.avaliacao || {}));
-    if (d.chave !== chave()) return saida({ ok: false, erro: 'chave' });
+    if (!chaveOk(d.chave)) return saida({ ok: false, erro: 'chave' });
     if (d.acao === 'sync') {
       ['OS', 'Vendas', 'Recibos', 'Estoque_Mov', 'Locacoes', 'Visitas'].forEach(aba => { if (d[aba] && d[aba].length) gravar(aba, d[aba]); });
       if (d.Apagados && d.Apagados.length) apagar(d.Apagados);
@@ -134,7 +160,11 @@ function gravarMetas(metas) {
 }
 
 function novoPedido(p) {
-  const corta = v => String(v || '').slice(0, 600);
+  const corta = v => String(v || '').slice(0, 600), tel = String(p.telefone || '').replace(/\D/g, '');
+  if (p.site_url) return { ok: true }; // campo escondido: só robô preenche
+  if (!String(p.nome || '').trim() || tel.length < 10 || tel.length > 13) return { ok: false, erro: 'dados' };
+  if (repetido('pedido', tel)) return { ok: true };
+  if (!dentroDoLimite('pedido')) return { ok: false, erro: 'limite' };
   const id = 'site-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
   gravar('Pedidos_Site', [{ id, recebido: new Date().toISOString(), nome: corta(p.nome), telefone: corta(p.telefone), bairro: corta(p.bairro), marca: corta(p.marca), modelo: corta(p.modelo), problema: corta(p.problema), detalhes: corta(p.detalhes), periodo: corta(p.periodo), atendimento: corta(p.atendimento), status: 'novo', dia: /^\d{4}-\d{2}-\d{2}$/.test(p.dia) ? p.dia : '', hora: /^\d{2}:\d{2}$/.test(p.hora) ? p.hora : '' }]);
   return { ok: true, id };
@@ -145,6 +175,7 @@ function novaAvaliacao(a) {
   const corta = (v, n) => String(v || '').slice(0, n || 200);
   const nota = parseInt(a.nota, 10), rid = corta(a.recibo_id, 60).replace(/[^\w-]/g, '');
   if (!(nota >= 1 && nota <= 5) || !rid) return { ok: false, erro: 'dados' };
+  if (!dentroDoLimite('avaliacao')) return { ok: false, erro: 'limite' };
   gravar('Avaliacoes', [{ id: 'av-' + rid, recebido: new Date().toISOString(), recibo_id: rid, referente: corta(a.referente), cliente: corta(a.cliente, 80), nota: nota, comentario: corta(a.comentario, 600), origem: 'link' }]);
   return { ok: true };
 }

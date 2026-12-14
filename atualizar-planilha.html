@@ -23,13 +23,17 @@ textarea{width:100%;box-sizing:border-box;height:120px;font:12px monospace;borde
 <body>
 <header>Atualizar o código da planilha</header>
 <main>
-  <div class="card"><h2>Por que fazer isso</h2>Sem o código novo, o cliente não consegue acompanhar o técnico no mapa (aparece "Não encontramos este acompanhamento"). É uma vez só e leva uns 3 minutos. <b>No computador é mais fácil</b>, mas dá no celular.</div>
+  <div class="card"><h2>Por que fazer isso</h2>O código novo deixa a planilha mais segura: a chave do app fica longa (impossível de adivinhar) e o site para de aceitar pedidos em massa de robôs. É uma vez só e leva uns 5 minutos. <b>No computador é mais fácil</b>, mas dá no celular.</div>
+  <div class="card"><h2>0. Feche a planilha para estranhos</h2><ol>
+    <li>Abra a planilha <b>Bulk Ink · Sistema Geral</b> pelo app do Google Drive ou pelo Planilhas Google.</li>
+    <li>Toque em <b class="k">Compartilhar</b>. Em <b class="k">Acesso geral</b>, escolha <b class="k">Restrito</b>.</li>
+  </ol>O app e o site continuam funcionando: o script usa a sua conta.</div>
   <div class="card"><h2>1. Copie o código</h2>
     <button class="btn ok" id="copiar" type="button">Copiar o código novo</button><p id="st"></p>
     <textarea id="cod" readonly aria-label="Código"></textarea></div>
   <div class="card"><h2>2. Cole no Apps Script</h2><ol>
     <li><b>No celular:</b> abra o Chrome, toque nos 3 pontinhos (⋮) e marque <b class="k">Site para computador</b>. No computador, pule este passo.</li>
-    <li>Abra a planilha <b>Bulk Ink · Sistema Geral</b> no navegador e toque em <b class="k">Extensões</b> &gt; <b class="k">Apps Script</b>.<a class="btn" href="https://docs.google.com/spreadsheets/d/1R7UKQIDAU7raNNgqk8DQWyG0qCSzZSckLO8cRgZsLsk/edit" target="_blank" rel="noopener">Abrir a planilha</a></li>
+    <li>Abra a planilha <b>Bulk Ink · Sistema Geral</b> no navegador (pelo Google Drive) e toque em <b class="k">Extensões</b> &gt; <b class="k">Apps Script</b>.</li>
     <li>Toque dentro do código, segure e escolha <b class="k">Selecionar tudo</b> (no computador: Ctrl+A). Depois segure de novo e escolha <b class="k">Colar</b> (Ctrl+V). O código antigo é trocado pelo novo.</li>
     <li>Toque no disquete 💾 (<b class="k">Salvar</b>) no topo.</li>
   </ol></div>
@@ -38,7 +42,13 @@ textarea{width:100%;box-sizing:border-box;height:120px;font:12px monospace;borde
     <li>Toque no lápis ✏️ (editar).</li>
     <li>Em <b class="k">Versão</b>, escolha <b class="k">Nova versão</b>.</li>
     <li>Toque em <b class="k">Implantar</b>. Se pedir autorização, autorize com a sua conta. O endereço continua o mesmo: não precisa mudar nada no app.</li>
-  </ol>Pronto. Na próxima visita, o cliente já vê o técnico no mapa.</div>
+  </ol></div>
+  <div class="card"><h2>4. Gere a chave nova</h2><ol>
+    <li>Ainda no Apps Script, no topo, onde aparece o nome de uma função, escolha <b class="k">trocarChave</b> e toque em <b class="k">Executar</b>.</li>
+    <li>Volte para a planilha e abra a aba <b class="k">Config</b>. A chave nova (32 letras e números) está ao lado de "Chave do app". Copie.</li>
+    <li>No App de Manutenção: <b class="k">Ajustes</b> &gt; <b class="k">Sistema geral</b>. Apague a chave antiga, cole a nova e toque em <b class="k">Salvar e enviar agora</b>.</li>
+    <li>Faça o mesmo em <b>cada</b> celular e tablet que usa o app. A chave antiga para de funcionar.</li>
+  </ol>Pronto. Não mande a chave por grupo ou para outras pessoas.</div>
 </main>
 <script>
 fetch('sistema-geral/Codigo.gs', { cache: 'no-store' }).then(r => r.text()).then(t => { document.getElementById('cod').value = t; }).catch(() => {});

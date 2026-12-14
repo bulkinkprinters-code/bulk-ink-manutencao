@@ -1358,6 +1358,8 @@ function ligarRadar(v) {
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
   RAD.timer = setInterval(() => mandarPos(), 15000);
   manterTela();
+  // Avisa o mapa do cliente na hora que sai (mesmo antes do GPS pegar)
+  publicarPos(v, {}).then(() => { RAD.ok = RAD.ok || Date.now(); barraRadar(); }).catch(e => { RAD.erro = 'Não consegui avisar o mapa do cliente: ' + (e.message || e) + '. Confira a internet.'; barraRadar(); });
   barraRadar();
   return true;
 }
@@ -1381,7 +1383,7 @@ function barraRadar() {
   } else {
     const seg = RAD.ok ? Math.round((Date.now() - RAD.ok) / 1000) : null;
     el.className = RAD.erro && !RAD.ok ? 'parado' : '';
-    el.innerHTML = `<div><b><i class="pulso"></i>Radar ligado · ${esc(primeiro(v.cliente?.nome))}</b><span>${RAD.erro ? esc(RAD.erro) : seg === null ? 'Pegando a localização…' : `Posição enviada há ${seg < 5 ? 'instantes' : seg + ' s'}.`} Deixe o app aberto na tela até chegar.</span></div><button class="btn" data-radar="cheguei" data-v="${v.id}">Cheguei</button>`;
+    el.innerHTML = `<div><b><i class="pulso"></i>Radar ligado · ${esc(primeiro(v.cliente?.nome))}</b><span>${RAD.erro ? esc(RAD.erro) : !RAD.pos || seg === null ? 'Pegando a localização do GPS…' : `Posição enviada há ${seg < 5 ? 'instantes' : seg + ' s'}.`} Deixe o app aberto na tela até chegar.</span></div><button class="btn" data-radar="cheguei" data-v="${v.id}">Cheguei</button>`;
   }
   el.onclick = e => {
     const b = e.target.closest('[data-radar]'); if (!b) return;

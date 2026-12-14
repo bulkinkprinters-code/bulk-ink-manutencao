@@ -16,6 +16,10 @@
  * Para atualizar o código depois: cole a versão nova, salve e vá em Implantar > Gerenciar implantações >
  * lápis (editar) > Versão: "Nova versão" > Implantar. O endereço /exec continua o mesmo.
  * As abas novas (ex.: "Visitas") são criadas sozinhas no primeiro uso.
+ *
+ * Começar do zero (apagar os dados de teste): escolha a função "zerarDados" e clique em Executar.
+ * Ela guarda antes uma cópia da planilha no seu Drive e não mexe na chave, na aba Config nem no endereço /exec.
+ * Passo a passo no app: zerar-planilha.html
  */
 const ABAS = {
   OS: ['id', 'num', 'data', 'status', 'origem', 'modo', 'cliente', 'telefone', 'cpf_cnpj', 'endereco', 'impressora', 'marca', 'modelo', 'serie', 'defeito', 'servicos', 'deslocamento', 'pecas', 'total', 'orcamento_enviado', 'aprovado_em', 'concluido_em', 'recibo_num', 'garantia_ate', 'atualizado', 'json'],
@@ -62,6 +66,42 @@ function trocarChave() {
 const chave = () => PropertiesService.getScriptProperties().getProperty('CHAVE') || '';
 const chaveOk = c => { const k = chave(); return !!k && typeof c === 'string' && c === k; };
 
+// ===== Começar do zero =====
+// Apaga as linhas de dados de todas as abas (os títulos ficam). Não mexe na chave, na aba Config nem no endereço /exec.
+// Antes de apagar, guarda uma cópia da planilha inteira no seu Google Drive.
+// Os celulares e tablets ligados à planilha veem a marca "zerado" e limpam os dados deles sozinhos na próxima atualização.
+function zerarDados() {
+  const ss = SpreadsheetApp.getActive();
+  const quando = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'America/Fortaleza', 'dd-MM-yyyy HH-mm');
+  const copia = ss.copy(ss.getName() + ' · cópia antes de zerar ' + quando);
+  const lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    Object.keys(ABAS).forEach(nome => {
+      const sh = abaPronta(nome);
+      if (sh.getMaxRows() > 1) sh.getRange(2, 1, sh.getMaxRows() - 1, sh.getMaxColumns()).clearContent();
+    });
+    const p = PropertiesService.getScriptProperties();
+    Object.keys(p.getProperties()).forEach(k => { if (k.indexOf('rast_') === 0) p.deleteProperty(k); }); // posições do radar
+    p.setProperty('ZERADO', new Date().toISOString());
+  } finally { lock.releaseLock(); }
+  const msg = 'Pronto: dados apagados. Cópia de antes guardada no Drive com o nome "' + copia.getName() + '". A chave e o endereço do app continuam os mesmos.';
+  Logger.log(msg);
+  try { ss.toast(msg, 'Começar do zero', 15); } catch (e) {}
+  return msg;
+}
+const zeradoEm = () => PropertiesService.getScriptProperties().getProperty('ZERADO') || '';
+// Data em que o registro nasceu: "criado" do app, "recebido" do site, ou o tempo que vem no começo do id.
+function nascido(o) {
+  const j = o && typeof o.json === 'object' && o.json ? o.json : {};
+  if (j.criado) return String(j.criado);
+  if (o.criado) return String(o.criado);
+  if (o.recebido) return String(o.recebido);
+  const id = String(o.id || '').replace(/^venda:/, '').split(':')[0], t = parseInt(id.slice(0, -5), 36);
+  return t > 1.6e12 && t < 4.1e12 ? new Date(t).toISOString() : '';
+}
+// Depois de zerar, um aparelho atrasado não consegue mandar de volta os dados de teste.
+const depoisDoZero = lista => { const z = zeradoEm(); return !z ? lista : lista.filter(o => { const n = nascido(o); return !n || n >= z; }); };
+
 // ===== Anti-spam: limite de pedidos do site e de avaliações por hora =====
 // Conta quantos chegaram na última hora. Passou do limite, ignora em silêncio até a hora seguinte.
 const LIMITE_HORA = { pedido: 30, avaliacao: 40 };
@@ -95,10 +135,11 @@ function doPost(e) {
     if (d.acao === 'avaliacao') return saida(novaAvaliacao(d.avaliacao || {}));
     if (!chaveOk(d.chave)) return saida({ ok: false, erro: 'chave' });
     if (d.acao === 'sync') {
-      ['OS', 'Vendas', 'Recibos', 'Estoque_Mov', 'Locacoes', 'Visitas'].forEach(aba => { if (d[aba] && d[aba].length) gravar(aba, d[aba]); });
-      if (d.Apagados && d.Apagados.length) apagar(d.Apagados);
-      if (d.Metas) gravarMetas(d.Metas);
-      if (d.Avaliacoes && d.Avaliacoes.length) gravar('Avaliacoes', d.Avaliacoes);
+      ['OS', 'Vendas', 'Recibos', 'Estoque_Mov', 'Locacoes', 'Visitas'].forEach(aba => { const l = depoisDoZero(d[aba] || []); if (l.length) gravar(aba, l); });
+      const atrasado = zeradoEm() > String(d.zerado || ''); // aparelho que ainda não viu o "começar do zero"
+      if (!atrasado && d.Apagados && d.Apagados.length) apagar(d.Apagados);
+      if (!atrasado && d.Metas) gravarMetas(d.Metas);
+      if (d.Avaliacoes && d.Avaliacoes.length) { const l = depoisDoZero(d.Avaliacoes); if (l.length) gravar('Avaliacoes', l); }
       if (d.Pedidos && d.Pedidos.length) gravar('Pedidos_Site', d.Pedidos, true);
     }
     return saida({ ok: true, dados: tudo() });
@@ -186,7 +227,7 @@ function linhas(aba) {
   return sh.getRange(2, 1, sh.getLastRow() - 1, cols.length).getValues().filter(l => l[0] !== '').map(l => { const o = {}; cols.forEach((c, j) => o[c] = l[j] instanceof Date ? l[j].toISOString() : l[j]); return o; });
 }
 function tudo() {
-  const r = {};
+  const r = { Zerado: zeradoEm() };
   Object.keys(ABAS).forEach(aba => {
     const ls = linhas(aba);
     r[aba] = COM_JSON.indexOf(aba) >= 0 ? ls.map(l => { try { return JSON.parse(l.json); } catch (e) { return null; } }).filter(Boolean) : ls;

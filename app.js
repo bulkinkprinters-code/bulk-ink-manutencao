@@ -80,7 +80,7 @@ const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce(
 const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
 const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
 
-const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], locacoes: [], visitas: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0, locacao: 0 }, backup: null });
+const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], locacoes: [], visitas: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0, locacao: 0 }, backup: null, zeradoEm: '' });
 let S = PADRAO();
 async function carregar() {
   try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}); }
@@ -1017,7 +1017,7 @@ telas.ajustes = sub => {
   main().innerHTML = `<h2>Ajustes</h2>
   ${cartaoInstalar() || '<p class="muted">✓ O app já está instalado na tela inicial deste aparelho.</p>'}
   <form id="fc" class="card"><h3>Dados da empresa</h3><p class="muted" style="margin-top:-6px">Saem no topo e nas assinaturas de todos os PDFs. Campo vazio não aparece.</p>
-    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="Em abertura"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço', 'placeholder="Em breve"')}${campo('cidade', 'Cidade')}${campo('googleAval', 'Link para avaliar no Google (opcional)', 'inputmode="url" placeholder="https://g.page/r/.../review"')}${campo('painelUrl', 'Link do painel externo: Looker Studio ou Power BI (opcional)', 'inputmode="url" placeholder="https://lookerstudio.google.com/..."')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
+    <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="00.000.000/0000-00 (quando sair)"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço da loja', 'placeholder="Rua, número, bairro (quando tiver)"')}${campo('cidade', 'Cidade')}${campo('googleAval', 'Link para avaliar no Google (opcional)', 'inputmode="url" placeholder="https://g.page/r/.../review"')}${campo('painelUrl', 'Link do painel externo: Looker Studio ou Power BI (opcional)', 'inputmode="url" placeholder="https://lookerstudio.google.com/..."')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
     <button class="btn" style="margin-top:14px" type="submit">Salvar dados</button></form>
   <div class="card"><h3>Assinatura da empresa</h3><p class="muted" style="margin-top:-6px">Faça uma vez. Ela entra sozinha no orçamento, na OS, no checklist e no recibo.</p>
     ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
@@ -1037,6 +1037,11 @@ telas.ajustes = sub => {
   <div class="card" id="backup"><h3>Cópia de segurança</h3><p class="muted" style="margin-top:-6px">Os dados ficam guardados só neste aparelho. Salve uma cópia toda semana (no Drive ou mande para você no WhatsApp). Para passar tudo para outro aparelho, é só restaurar a cópia lá.</p>
     <p class="muted">Agora: ${S.os.length} OS, ${S.vendas.length} vendas, ${S.recibos.length} recibos. Última cópia: ${S.backup ? new Date(S.backup).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca'}.</p>
     <div class="btns"><button class="btn" id="bk">Salvar cópia de segurança</button><label class="btn sec">Restaurar uma cópia<input type="file" id="rs" accept=".json,application/json" hidden></label></div></div>
+  <div class="card" id="zerar"><h3>Começar do zero</h3><p class="muted" style="margin-top:-6px">Apaga os testes deste aparelho: OS, orçamentos, vendas, recibos, estoque, contratos, agenda, pedidos do site, avaliações, metas e fotos. A numeração volta para o 1.</p>
+    <p class="muted"><b>Fica tudo isto:</b> dados da empresa (nome, CNPJ, endereço, Pix), assinatura, prazos de garantia, senha e a ligação com a planilha (endereço e chave).</p>
+    ${syncOn() ? '<p class="muted">Para zerar <b>também a planilha</b> e todos os aparelhos de uma vez, siga o <a href="zerar-planilha.html" target="_blank" rel="noopener">passo a passo</a>. Os outros aparelhos se limpam sozinhos.</p>' : ''}
+    ${S.zeradoEm ? `<p class="muted">✓ Começou do zero em ${new Date(S.zeradoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</p>` : ''}
+    <div class="btns"><button class="btn bad" id="btZerar" type="button">Apagar os dados deste aparelho</button></div></div>
   <p class="muted" style="text-align:center">App de Manutenção · versão 1</p>`;
   const f = $('#fc');
   f.onsubmit = async e => { e.preventDefault(); const fd = new FormData(f); for (const [k, v] of fd) S.cfg[k] = k === 'validade' ? (parseInt(v) || 7) : String(v).trim(); await salvar(); toast('Dados da empresa salvos.'); };
@@ -1089,6 +1094,12 @@ telas.ajustes = sub => {
       for (const [id, dataUrl] of Object.entries(fotos)) await FOTO.set(id, dataUrl);
       S = Object.assign(PADRAO(), d); await salvar(); toast('Cópia restaurada.'); ir('#inicio');
     } catch (err) { toast('Esse arquivo não é uma cópia do app.'); }
+  };
+  $('#btZerar').onclick = async () => {
+    if (!S.backup || Date.now() - new Date(S.backup) > 3600e3) { if (confirm('Antes de apagar, salve uma cópia de segurança (por garantia). Salvar agora?')) return $('#bk').click(); }
+    const t = prompt('Isso apaga as OS, vendas, recibos e todo o resto deste aparelho e não tem volta.\n\nPara confirmar, escreva ZERAR:');
+    if (t === null) return; if (t.trim().toUpperCase() !== 'ZERAR') return toast('Não apaguei nada. Precisa escrever ZERAR.');
+    zerarLocal(agora()); await salvar(true); toast('Pronto. O app começou do zero: a próxima OS é a 0001.', 6000); ir('#inicio');
   };
   if (sub === 'backup') setTimeout(() => $('#backup').scrollIntoView({ behavior: 'smooth' }), 50);
 };
@@ -1201,7 +1212,7 @@ async function sincronizar(avisar) {
     const mudou = (lista) => lista.filter(r => { const h = hashRec(r); if (S.syncH[r.id] !== h) { r.atualizado = agora(); r._h = h; return true; } return false; });
     const os = mudou(S.os), vs = mudou(S.vendas), rs = mudou(S.recibos), ms = mudou(S.mov || []), ls = mudou(S.locacoes || []), vis = mudou(S.visitas || []);
     const limpa = r => { const { _h, ...x } = r; return x; };
-    const corpo = { acao: 'sync', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))), Locacoes: ls.map(l => linhaLocacao(limpa(l))), Visitas: vis.map(v => linhaVisita(limpa(v))),
+    const corpo = { acao: 'sync', zerado: S.zeradoEm || '', OS: os.map(o => linhaOS(limpa(o))), Vendas: vs.map(v => linhaVenda(limpa(v))), Recibos: rs.map(r => linhaRecibo(limpa(r))), Locacoes: ls.map(l => linhaLocacao(limpa(l))), Visitas: vis.map(v => linhaVisita(limpa(v))),
       Estoque_Mov: [...ms.map(limpa), ...movsDeVendas()], Apagados: S.apagados || [], Metas: S.metasMudou ? S.metas : null, Avaliacoes: (S.avaliacoes || []).filter(a => a._env).map(({ _env, ...a }) => a), Pedidos: (S.pedidos || []).filter(p => p._mudou).map(p => ({ id: p.id, status: p.status, atendimento: p.atendimento || '' })) };
     const dados = await chamarScript(corpo);
     [...os, ...vs, ...rs, ...ms, ...ls, ...vis].forEach(r => { S.syncH[r.id] = r._h; delete r._h; });
@@ -1221,14 +1232,29 @@ async function sincronizar(avisar) {
     return false;
   } finally { sincronizando = false; }
 }
+// ===== Começar do zero =====
+// Apaga OS, orçamentos, vendas, recibos, estoque, locações, agenda, pedidos, avaliações, metas e fotos deste aparelho.
+// Ficam: dados da empresa (CNPJ, endereço, Pix...), assinatura, garantias, senha e a ligação com a planilha (endereço e chave).
+// A numeração de OS, vendas, recibos e contratos volta para o 1. "marco" = a partir de quando vale (o que nasceu antes é ignorado).
+const nascido = r => { if (!r) return ''; if (r.criado) return String(r.criado); if (r.recebido) return String(r.recebido); const id = String(r.id || '').replace(/^venda:/, '').split(':')[0], t = parseInt(id.slice(0, -5), 36); return t > 1.6e12 && t < 4.1e12 ? new Date(t).toISOString() : ''; };
+const antesDoZero = r => { if (!S.zeradoEm) return false; const n = nascido(r); return !!n && n < S.zeradoEm; };
+function zerarLocal(marco) {
+  const fotos = (S.os || []).flatMap(o => (o.fotos || []).map(f => f.id));
+  const novo = PADRAO();
+  S = Object.assign(novo, { cfg: S.cfg, backup: S.backup, zeradoEm: marco || agora() });
+  if (S.cfg.sync) { S.cfg.sync.ultimo = ''; S.cfg.sync.erro = ''; }
+  fotos.forEach(id => FOTO.del(id).catch(() => {}));
+  salvar(true); if (RAD.vid) pararRadar(); else barraRadar();
+}
 // Junta o que veio da planilha (outro aparelho) com o que está aqui. Vale o mais recente.
 function mesclar(d) {
   if (!d) return;
+  if (d.Zerado && d.Zerado > (S.zeradoEm || '')) { zerarLocal(d.Zerado); toast('A planilha foi zerada. Este aparelho também começou do zero.', 6000); }
   const apagados = new Set((d.Apagados || []).map(a => a.id));
   const junta = (local, remotos) => {
     const mapa = new Map(local.map(x => [x.id, x]));
     remotos.forEach(r => {
-      if (!r || !r.id || apagados.has(r.id)) return;
+      if (!r || !r.id || apagados.has(r.id) || antesDoZero(r)) return;
       const l = mapa.get(r.id);
       if (!l || String(r.atualizado || '') > String(l.atualizado || '')) {
         if (l && l.fotos) r.fotos = l.fotos;
@@ -1242,10 +1268,10 @@ function mesclar(d) {
   S.seq.locacao = Math.max(S.seq.locacao || 0, ...S.locacoes.map(l => l.num || 0));
   S.visitas = junta(S.visitas || [], d.Visitas || []); barraRadar();
   S.os = junta(S.os, d.OS || []); S.vendas = junta(S.vendas, d.Vendas || []); S.recibos = junta(S.recibos, d.Recibos || []);
-  S.mov = junta(S.mov || [], (d.Estoque_Mov || []).filter(m => !String(m.id).startsWith('venda:')).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
-  S.pedidos = (d.Pedidos_Site || []).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
-  if (d.Avaliacoes) { const rem = d.Avaliacoes.map(a => ({ ...a, nota: Number(a.nota) || 0 })), ids = new Set(rem.map(a => a.id)); S.avaliacoes = [...rem, ...(S.avaliacoes || []).filter(a => a._env && !ids.has(a.id))]; }
-  if (!S.metasMudou && d.Metas && d.Metas.length) { const m = {}; d.Metas.forEach(x => { (m[x.mes] = m[x.mes] || {})[x.indicador] = Number(x.meta) || 0; }); S.metas = m; }
+  S.mov = junta(S.mov || [], (d.Estoque_Mov || []).filter(m => !String(m.id).startsWith('venda:') && !antesDoZero(m)).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
+  S.pedidos = (d.Pedidos_Site || []).filter(p => !antesDoZero(p)).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
+  if (d.Avaliacoes) { const rem = d.Avaliacoes.filter(a => !antesDoZero(a)).map(a => ({ ...a, nota: Number(a.nota) || 0 })), ids = new Set(rem.map(a => a.id)); S.avaliacoes = [...rem, ...(S.avaliacoes || []).filter(a => a._env && !ids.has(a.id))]; }
+  if (!S.metasMudou && d.Metas && d.Metas.length && !(S.zeradoEm && S.zeradoEm > (d.Zerado || ''))) { const m = {}; d.Metas.forEach(x => { (m[x.mes] = m[x.mes] || {})[x.indicador] = Number(x.meta) || 0; }); S.metas = m; }
   S.seq.os = Math.max(S.seq.os, ...S.os.map(o => o.num || 0)); S.seq.venda = Math.max(S.seq.venda, ...S.vendas.map(v => v.num || 0)); S.seq.recibo = Math.max(S.seq.recibo, ...S.recibos.map(r => r.num || 0));
 }
 window.addEventListener('online', () => agendarSync());

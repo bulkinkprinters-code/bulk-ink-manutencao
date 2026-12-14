@@ -66,7 +66,7 @@ class Doc {
     const r = W - ML;
     this.font(9, true).text('Assistência técnica EcoTank', r, 12.5, { align: 'right' });
     this.font(7.8, false).text(t(`${c.cidade || 'São Luís - MA'} · WhatsApp ${c.tel || '(98) 98728-9223'}`), r, 16.3, { align: 'right' });
-    const l3 = [c.cnpj ? 'CNPJ ' + c.cnpj : '', c.email || ''].filter(Boolean).join(' · ');
+    const l3 = [c.cnpj ? 'CNPJ ' + c.cnpj : '', c.endereco || '', c.email || ''].filter(Boolean).join(' · ');
     if (l3) this.font(7.8, false).text(t(l3), r, 20, { align: 'right' });
     gradiente(d, ML, 23.5, CW, 1.3);
     this.y = 28;

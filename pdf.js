@@ -239,6 +239,40 @@ class Doc {
       this.font(6, false, GREY).text(t('Dados pessoais usados só para este atendimento, a garantia e as obrigações fiscais (LGPD, Lei 13.709/2018). Para corrigir ou apagar, fale conosco no WhatsApp.'), W / 2, 293, { align: 'center' });
     }
   }
+  // Quadros com números (relatório). arr = [[rótulo, valor, detalhe], ...], 4 por linha
+  kpis(arr) {
+    const d = this.doc, por = 4, gap = 3, w = (CW - gap * (por - 1)) / por, h = 17;
+    for (let i = 0; i < arr.length; i += por) {
+      this.garante(h + 3);
+      arr.slice(i, i + por).forEach(([r, v, s], j) => {
+        const x = ML + j * (w + gap);
+        d.setFillColor(SOFT); d.roundedRect(x, this.y, w, h, 1.6, 1.6, 'F');
+        d.setFillColor(SEC[(i + j) % SEC.length]); d.rect(x, this.y + 2.5, 0.9, h - 5, 'F');
+        this.font(7.4, false, GREY).text(d.splitTextToSize(t(r), w - 5)[0], x + 3.5, this.y + 4.8);
+        this.font(12, true).text(d.splitTextToSize(t(v), w - 5)[0], x + 3.5, this.y + 10.6);
+        if (s) this.font(7, false, GREY).text(d.splitTextToSize(t(s), w - 5)[0], x + 3.5, this.y + 14.6);
+      });
+      this.y += h + 3;
+    }
+  }
+  // Fotos em grade, 2 por linha, com legenda embaixo. lista = [{src, leg}]
+  fotos(lista) {
+    const d = this.doc, gap = 4, w = (CW - gap) / 2, maxH = 92;
+    for (let i = 0; i < lista.length; i += 2) {
+      const par = lista.slice(i, i + 2).map(f => {
+        try { const p = d.getImageProperties(f.src); let iw = w, ih = w * p.height / p.width; if (ih > maxH) { ih = maxH; iw = ih * p.width / p.height; } return { ...f, iw, ih }; } catch (e) { return null; }
+      }).filter(Boolean);
+      if (!par.length) continue;
+      const h = Math.max(...par.map(f => f.ih)) + 6;
+      this.garante(h + 2);
+      par.forEach((f, j) => {
+        const x = ML + j * (w + gap);
+        try { d.addImage(f.src, /^data:image\/png/.test(f.src) ? 'PNG' : 'JPEG', x + (w - f.iw) / 2, this.y, f.iw, f.ih); } catch (e) {}
+        if (f.leg) this.font(7.6, false, GREY).text(t(f.leg), x + w / 2, this.y + f.ih + 3.8, { align: 'center' });
+      });
+      this.y += h + 2;
+    }
+  }
   blob() { return this.doc.output('blob'); }
 }
 
@@ -484,5 +518,41 @@ function contratoLocacao(l, cfg, logo) {
   return P.blob();
 }
 
-window.BIE_PDF = { checklist, orcamento, ordemServico, recibo, contratoLocacao, CK, servicos, totalOS, brl, dataBR, extenso, num, equipTxt };
+// Laudo de teste de peça (cabeça de impressão) ou impressora seminova, com checklist e fotos dos testes.
+function laudoTeste(L, cfg, logo) {
+  const P = new Doc(cfg, logo), x = L.teste || {}, c = L.cliente || {}, cab = L.tipo === 'cabeca';
+  P.titulo(cab ? 'Laudo de teste · Cabeça de impressão' : 'Laudo de teste · Impressora seminova', [`Venda nº ${num(L.num)}`, `Teste: ${dataBR(x.data || L.data)}`],
+    cab ? 'Teste dos jatos e de impressão feito antes da entrega.' : 'Verificação completa e teste de impressão feitos antes da entrega.');
+  P.campos(cab ? [[['Cliente', c.nome, 1.4], ['Telefone', c.tel, 1], ['Data da venda', dataBR(L.data), 0.8]],
+                  [['Peça', L.desc, 1.4], ['Código da cabeça', x.codigo, 1], ['Serve em', x.compat, 0.8]]]
+               : [[['Cliente', c.nome, 1.4], ['Telefone', c.tel, 1], ['Data da venda', dataBR(L.data), 0.8]],
+                  [['Impressora', L.desc, 1.4], ['Nº de série', x.serie, 1], ['Contador', x.contador ? x.contador + ' pág.' : '', 0.8]],
+                  [['Almofadas', x.almofadas !== undefined && x.almofadas !== '' ? x.almofadas + '%' : '', 1], ['Teste feito em', dataBR(x.data), 1]]]);
+  P.secao(1, 'Verificações');
+  P.marcas((L.lista || []).map((txt, i) => ({ i, txt })), x.ok || []);
+  let n = 2;
+  if ((L.fotos || []).length) { P.secao(n++, 'Fotos dos testes'); P.fotos(L.fotos); }
+  if (x.obs) { P.secao(n++, 'Observações'); P.quadro(x.obs, '', 8); }
+  P.assinaturas([assinaturaEmpresa(cfg)]);
+  P.rodape(`Testado antes da entrega · Garantia no recibo · ${cfg.nome || 'Bulk Ink Express'}`);
+  return P.blob();
+}
+
+// Relatório mensal do negócio. R = { mesNome, gerado, kpis: [[rot, valor, detalhe]], blocos: [{ tit, cols, linhas, vazio, lista, texto }] }
+function relatorioMensal(R, cfg, logo) {
+  const P = new Doc(cfg, logo);
+  P.titulo('Relatório mensal', [R.mesNome, `Gerado em ${dataBR(R.gerado)}`], 'Visão geral do negócio: serviços, vendas, locações e notas fiscais do mês.');
+  P.kpis(R.kpis || []);
+  (R.blocos || []).forEach((b, i) => {
+    P.secao(i + 1, b.tit);
+    if (b.texto) { P.font(8.8, false, '#333333'); const l = P.doc.splitTextToSize(t(b.texto), CW); P.garante(l.length * 3.8 + 2); P.font(8.8, false, '#333333').text(l, ML, P.y + 2.8); P.y += l.length * 3.8 + 2; }
+    if (b.linhas && b.linhas.length) P.tabela(b.cols, b.linhas);
+    else if (b.cols) P.quadro(b.vazio || 'Nada neste mês.', '', 8);
+    if (b.lista && b.lista.length) P.lista(b.lista);
+  });
+  P.rodape(`Relatório interno · ${cfg.nome || 'Bulk Ink Express'}`);
+  return P.blob();
+}
+
+window.BIE_PDF = { checklist, orcamento, ordemServico, recibo, contratoLocacao, laudoTeste, relatorioMensal, CK, servicos, totalOS, brl, dataBR, extenso, num, equipTxt };
 })();

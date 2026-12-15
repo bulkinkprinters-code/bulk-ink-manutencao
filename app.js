@@ -113,7 +113,7 @@ function abrirArquivo(blob, nome, baixar) {
 const waLink = (tel, txt) => { let d = digitos(tel); if (d.length === 10 || d.length === 11) d = '55' + d; return `https://wa.me/${d}?text=${encodeURIComponent(txt)}`; };
 // Envia o PDF pelo menu de compartilhar do aparelho (WhatsApp, Gmail...). Se o aparelho não deixar, baixa o PDF e abre a conversa.
 async function enviar(via, blob, nome, cli, msg) {
-  const file = new File([blob], nome, { type: 'application/pdf' });
+  const file = new File([blob], nome, { type: blob.type || 'application/pdf' });
   if (via === 'email' && cli.email && navigator.clipboard) navigator.clipboard.writeText(cli.email).catch(() => {});
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
@@ -237,12 +237,13 @@ telas.inicio = () => {
   const avisos = [];
   if (!S.cfg.assinatura) avisos.push('Falta a <b>assinatura da empresa</b>, que entra no orçamento, na OS e no recibo.');
   if (!S.cfg.pinHash) avisos.push('Coloque uma <b>senha</b> no app para só você abrir.');
+  const ma = mesAnt(mes, 1), avisoRel = Number(hoje().slice(8)) <= 10 && !(S.relEnv || {})[ma] && (servDoMes(ma).length || vendDoMes(ma).length) ? `<div class="warn">O <b>relatório de ${nomeMes(ma)}</b> está pronto para enviar por e-mail. <a href="#negocio/${ma}">Abrir →</a></div>` : '';
   if (!S.cfg.cnpj) avisos.push('O <b>CNPJ</b> ainda está em branco. Quando abrir a empresa, é só preencher em Ajustes.');
   const diasBk = S.backup ? Math.floor((Date.now() - new Date(S.backup)) / 864e5) : null;
   const temDados = S.os.length + S.vendas.length > 0;
   main().innerHTML = `
     ${cartaoInstalar()}
-    ${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
+    ${avisoRel}${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
     ${temDados && !syncOn() && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
     <div class="home-act">
       <button data-go="#agenda" style="background:linear-gradient(135deg,#1fa855,#0077c8)">Agenda de visitas<span>${visHoje().length ? `${visHoje().length} visita(s) hoje` : 'Marcar dia e hora, avisar no WhatsApp'}</span></button>
@@ -402,6 +403,7 @@ telas.os_det = id => {
   main().innerHTML = `<h2>OS ${num(o.num)} ${tag(o.status)}</h2>
     <div class="card">${passo}</div>
     ${['aprovada', 'concluida'].includes(o.status) ? cartaoPedirAval(o, `OS nº ${num(o.num)}`) : ''}
+    ${['aprovada', 'concluida'].includes(o.status) ? cartaoNF('os', o) : ''}
     ${cartaoVisitasOS(o)}
     <div class="card"><h3>Documentos em PDF</h3><div class="btns">
       <button class="btn sec" data-a="pdf-os">${ICO.doc}OS (uso interno)</button><button class="btn sec" data-a="pdf-ck">${ICO.doc}Checklist</button><button class="btn sec" data-a="pdf-orc">${ICO.doc}Orçamento</button>${rec ? `<button class="btn sec" data-go="#recibo/${rec.id}">${ICO.doc}Recibo</button>` : ''}
@@ -478,7 +480,7 @@ telas.os_det = id => {
 telas.venda_form = id => {
   const nova = id === 'nova', v = nova ? { data: hoje(), origem: ORIGENS[0], itens: [{ cat: 'Tinta', desc: '', qtd: 1, valor: null }], pagamento: 'Pix' } : S.vendas.find(x => x.id === id);
   if (!v) return ir('#vendas');
-  const linha = (i = {}) => `<div class="it-row"><select name="i_cat" aria-label="Tipo">${CATS.map(c => `<option ${c === i.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><input name="i_desc" list="dl-est" placeholder="Descrição (ex.: Kit tinta 4 cores L3250)" value="${esc(i.desc)}"><input name="i_qtd" type="number" min="1" inputmode="numeric" value="${esc(i.qtd || 1)}" aria-label="Quantidade"><input name="i_val" class="money" inputmode="decimal" placeholder="Valor un." value="${esc(mIn(i.valor))}"><button type="button" class="del" aria-label="Remover">×</button></div>`;
+  const linha = (i = {}) => `<div class="it-row"><input type="hidden" name="i_uid" value="${esc(i.uid || uid())}"><select name="i_cat" aria-label="Tipo">${CATS.map(c => `<option ${c === i.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><input name="i_desc" list="dl-est" placeholder="Descrição (ex.: Kit tinta 4 cores L3250)" value="${esc(i.desc)}"><input name="i_qtd" type="number" min="1" inputmode="numeric" value="${esc(i.qtd || 1)}" aria-label="Quantidade"><input name="i_val" class="money" inputmode="decimal" placeholder="Valor un." value="${esc(mIn(i.valor))}"><button type="button" class="del" aria-label="Remover">×</button></div>`;
   main().innerHTML = `<h2>${nova ? 'Nova venda' : 'Editar venda ' + num(v.num)}</h2>
   <form id="fv" autocomplete="off">
     <div class="card"><div class="grid g3"><label class="f">Data<input type="date" name="data" value="${esc(v.data)}"></label><label class="f">Como chegou<select name="origem">${ORIGENS.map(x => `<option ${x === v.origem ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">Pagamento<select name="pagamento">${PAGTOS.map(x => `<option ${x === v.pagamento ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div></div>
@@ -495,9 +497,9 @@ telas.venda_form = id => {
   $('#addIt').onclick = () => { box.insertAdjacentHTML('beforeend', linha({ cat: 'Tinta', qtd: 1 })); moneyBlur(box.lastElementChild); };
   box.onclick = e => { if (e.target.classList.contains('del') && box.children.length > 1) { e.target.parentElement.remove(); calc(); } };
   const ler = () => {
-    const fd = new FormData(f), cat = fd.getAll('i_cat'), de = fd.getAll('i_desc'), q = fd.getAll('i_qtd'), va = fd.getAll('i_val');
+    const fd = new FormData(f), ui = fd.getAll('i_uid'), cat = fd.getAll('i_cat'), de = fd.getAll('i_desc'), q = fd.getAll('i_qtd'), va = fd.getAll('i_val');
     return { data: fd.get('data') || hoje(), origem: fd.get('origem'), pagamento: fd.get('pagamento'), cliente: lerCliente(f), equip: lerEquip(f), obs: fd.get('obs').trim(),
-      itens: cat.map((c, i) => ({ cat: c, desc: de[i].trim(), qtd: Math.max(1, parseInt(q[i]) || 1), valor: money(va[i]) })).filter(i => i.desc || i.valor) };
+      itens: cat.map((c, i) => ({ uid: ui[i] || uid(), cat: c, desc: de[i].trim(), qtd: Math.max(1, parseInt(q[i]) || 1), valor: money(va[i]) })).filter(i => i.desc || i.valor) };
   };
   const calc = () => { $('#tot').textContent = brl(totalVenda(ler())); };
   f.addEventListener('input', calc); calc();
@@ -507,7 +509,7 @@ telas.venda_form = id => {
     if (!d.itens.length) { toast('Coloque pelo menos um item.'); return; }
     let alvo;
     if (nova) { S.seq.venda++; alvo = { id: uid(), num: S.seq.venda, criado: agora(), ...d }; S.vendas.push(alvo); } else alvo = Object.assign(v, d);
-    await salvar(); toast('Venda salva.'); ir('#venda/' + alvo.id);
+    await salvar(); toast(itensTeste(alvo).some(i => !testeDe(alvo, i)) ? 'Venda salva. Agora faça o checklist de teste.' : 'Venda salva.'); ir('#venda/' + alvo.id);
   };
 };
 telas.venda_det = id => {
@@ -515,7 +517,9 @@ telas.venda_det = id => {
   const rec = v.reciboId && S.recibos.find(r => r.id === v.reciboId), c = v.cliente || {};
   main().innerHTML = `<h2>Venda ${num(v.num)}</h2>
     <div class="card">${rec ? `<h3>Recibo feito</h3><p class="muted">Recibo nº ${num(rec.num)} de ${dBR(rec.data)}.</p><p>${garTag(rec)}</p><button class="btn big" data-go="#recibo/${rec.id}">Ver e enviar recibo</button>` : `<h3>Próximo passo: recibo</h3><p class="muted">O cliente assina na tela e você já envia por WhatsApp ou e-mail.</p><button class="btn big ok" data-go="#recibo-novo/venda/${v.id}">Fazer recibo</button>`}</div>
+    ${cartaoTestes(v)}
     ${cartaoPedirAval(v, `Venda nº ${num(v.num)}`)}
+    ${cartaoNF('venda', v)}
     <div class="card"><h3>Cliente</h3><div class="row"><span>Nome</span><span><a href="#cliente/${encodeURIComponent(chaveCli(c))}">${esc(c.nome)}</a></span></div>${c.tel ? `<div class="row"><span>Telefone</span><span>${esc(c.tel)}</span></div>` : ''}</div>
     <div class="card"><h3>Itens</h3>${v.itens.map(i => `<div class="row"><span>${esc(i.qtd)}× ${esc(i.desc || i.cat)} <small>(${esc(i.cat)})</small></span><span>${brl((i.valor || 0) * i.qtd)}</span></div>`).join('')}
       ${v.equip && (v.equip.modelo || v.equip.serie) ? `<div class="row"><span>Impressora</span><span>${esc(equipTxt(v.equip))}${v.equip.serie ? ' · série ' + esc(v.equip.serie) : ''}</span></div>` : ''}
@@ -525,6 +529,7 @@ telas.venda_det = id => {
   main().onclick = async ev => {
     const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go);
     if (b.dataset.a === 'pedir-aval') return pedirAval(v, `Venda nº ${num(v.num)}`);
+    if (/^laudo/.test(b.dataset.a)) { const L = await laudoDe(v, b.dataset.u); if (b.dataset.a === 'laudo') return abrirArquivo(L.blob, L.nome); if (await enviar(b.dataset.a === 'laudo-wa' ? 'wa' : 'email', L.blob, L.nome, v.cliente || {}, msgLaudo(v))) { (v.laudoEnv = v.laudoEnv || []).push({ q: agora(), via: b.dataset.a.slice(6) }); await salvar(); } return; }
     if (b.dataset.a === 'del' && confirm(`Excluir a venda ${num(v.num)}?`)) { S.vendas = S.vendas.filter(x => x !== v); marcarApagado('venda', v.id); await salvar(); ir('#vendas'); }
   };
 };
@@ -535,7 +540,7 @@ telas.recibo_novo = (tipo, id) => {
   if (!ori) return ir('#recibos');
   let itens, total, ref, equip;
   if (tipo === 'venda') {
-    itens = ori.itens.map(i => ({ desc: i.desc || i.cat, sub: i.cat, qtd: i.qtd, valor: i.valor })); total = totalVenda(ori); ref = `Venda nº ${num(ori.num)}`; equip = ori.equip || {};
+    itens = ori.itens.map(i => ({ desc: (i.desc || i.cat) + extraTeste(ori, i), sub: i.cat, qtd: i.qtd, valor: i.valor })); total = totalVenda(ori); ref = `Venda nº ${num(ori.num)}`; equip = ori.equip || {};
   } else {
     itens = P.servicos(ori).map(s => ({ desc: s.servico, qtd: 1, valor: s.valor }));
     if (ori.modo === 'visita' && ori.deslocamento) itens.push({ desc: 'Deslocamento (visita no local)', qtd: 1, valor: ori.deslocamento });
@@ -712,6 +717,7 @@ telas.locacao_det = id => {
       <div class="btns"><button class="btn" data-a="assinar">${l.contrato?.assinadoEm ? 'Assinar de novo' : 'Gerar e assinar contrato'}</button>${l.contrato?.data ? `<button class="btn sec" data-a="ver">${ICO.doc}Ver o PDF</button>` : `<button class="btn sec" data-a="semass">Gerar sem assinatura</button>`}</div>
       ${l.contrato?.data ? `<div class="btns" style="margin-top:10px"><button class="btn wa" data-a="wa">${ICO.wa}Enviar por WhatsApp</button><button class="btn mail" data-a="mail">${ICO.mail}Enviar por e-mail</button></div>` : ''}
       <p class="muted" style="margin-bottom:0">É um modelo padrão de contrato. Vale pedir para um advogado ou contador revisar uma vez.</p></div>
+    ${cartaoNF('locacao', l)}
     <div class="card" style="opacity:.75"><h3>Cobrança mensal <span class="tag t-aberta">Em breve</span></h3><p class="muted" style="margin:-4px 0 8px">Boletos por e-mail e WhatsApp. Vamos ligar quando tiver a primeira locação e o CNPJ, junto com um serviço emissor de boletos.</p>
       <button class="btn sec" disabled style="width:100%">Gerar boleto do mês</button></div>
     <div class="btns"><button class="btn sec" data-go="#locacao/${l.id}/editar">Editar</button><button class="btn bad" data-a="del">Excluir contrato</button></div>`;
@@ -921,6 +927,8 @@ telas.negocio = () => {
         <div class="kpi"><span>Locações ativas</span><b>${locAtivas().length}</b><span>${brl(locAtivas().reduce((s, l) => s + totalLoc(l), 0))} por mês</span></div>
         <div class="kpi"><span>Orçamentos aprovados</span><b>${enviados.length ? Math.round(aprov.length / enviados.length * 100) + '%' : '-'}</b><span>${aprov.length} de ${enviados.length}</span></div>
       </div>
+      ${cartaoRelatorio(mes)}
+      ${cartaoNotasMes(mes)}
       <div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">Metas de ${esc(nomeMes(mes))}</h3><button class="btn sec" data-a="metas" style="min-height:38px;padding:8px 14px">Editar metas</button></div>
         ${meta('Faturamento', 'faturamento', fat, brl)}${meta('Manutenções concluídas', 'manutencoes', servR.length, String)}${meta('Vendas', 'vendas', vendR.length, String)}</div>
       <div class="card"><h3>Faturamento dos últimos 6 meses</h3>${colunas}</div>
@@ -952,6 +960,8 @@ telas.negocio = () => {
   };
   main().onclick = async ev => {
     const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.go) return ir(b.dataset.go);
+    if (/^rel-/.test(b.dataset.a || '')) { await acaoRelatorio(b.dataset.a, mes); return draw(); }
     if (b.dataset.m) { mes = mesAnt(mes, -Number(b.dataset.m)); return draw(); }
     if (b.dataset.ecat) { telas.negocio.cat = telas.negocio.cat === b.dataset.ecat ? 'todas' : b.dataset.ecat; draw(); const e = $('.etiles'); if (e) e.scrollIntoView({ block: 'start' }); return; }
     if (b.dataset.emarca) { telas.negocio.marca = b.dataset.emarca; return draw(); }
@@ -1239,11 +1249,12 @@ async function sincronizar(avisar) {
 const nascido = r => { if (!r) return ''; if (r.criado) return String(r.criado); if (r.recebido) return String(r.recebido); const id = String(r.id || '').replace(/^venda:/, '').split(':')[0], t = parseInt(id.slice(0, -5), 36); return t > 1.6e12 && t < 4.1e12 ? new Date(t).toISOString() : ''; };
 const antesDoZero = r => { if (!S.zeradoEm) return false; const n = nascido(r); return !!n && n < S.zeradoEm; };
 function zerarLocal(marco) {
-  const fotos = (S.os || []).flatMap(o => (o.fotos || []).map(f => f.id));
+  const fotos = [...(S.os || []).flatMap(o => (o.fotos || []).map(f => f.id)), ...(S.vendas || []).flatMap(v => Object.values(v.testes || {}).flatMap(t => (t.fotos || []).map(f => f.id)))];
+  const nfs = todasNotas().map(x => x.n.id);
   const novo = PADRAO();
   S = Object.assign(novo, { cfg: S.cfg, backup: S.backup, zeradoEm: marco || agora() });
   if (S.cfg.sync) { S.cfg.sync.ultimo = ''; S.cfg.sync.erro = ''; }
-  fotos.forEach(id => FOTO.del(id).catch(() => {}));
+  fotos.forEach(id => FOTO.del(id).catch(() => {})); nfs.forEach(id => ARQNF.del(id).catch(() => {}));
   salvar(true); if (RAD.vid) pararRadar(); else barraRadar();
 }
 // Junta o que veio da planilha (outro aparelho) com o que está aqui. Vale o mais recente.
@@ -1593,11 +1604,339 @@ const cartaoVisitasOS = o => {
     <button class="btn sec" data-vis="${o.modo === 'visita' ? 'manutencao' : 'coleta'}">+ Agendar visita</button></div></div>`;
 };
 
+// ===== Notas fiscais: controle do que foi emitido (Emissor Nacional) e enviado ao cliente =====
+// A nota fica guardada dentro da OS, da venda ou do contrato (assim vai junto para a planilha). O PDF da nota fica só no aparelho.
+const TIPOS_NF = ['NFS-e (serviço)', 'NF-e (produto)'];
+const URL_EMISSOR = 'https://www.nfse.gov.br/EmissorNacional';
+const apagaChave = async k => { const db = await DB.abrir(); return new Promise(ok => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = ok; tx.onerror = ok; }); };
+const ARQNF = { get: id => DB.get('nf:' + id), set: (id, d) => DB.set('nf:' + id, d), del: id => apagaChave('nf:' + id) };
+const lerArquivo = file => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => erro(r.error); r.readAsDataURL(file); });
+const blobDe = async dataUrl => (await fetch(dataUrl)).blob();
+const donoNF = (tp, id) => tp === 'os' ? S.os.find(x => x.id === id) : tp === 'venda' ? S.vendas.find(x => x.id === id) : tp === 'locacao' ? (S.locacoes || []).find(x => x.id === id) : null;
+const refNF = (tp, d) => !d ? '' : tp === 'os' ? `OS nº ${num(d.num)}` : tp === 'venda' ? `Venda nº ${num(d.num)}` : `Contrato ${num(d.num)}`;
+const linkNF = (tp, d) => tp === 'os' ? '#os/' + d.id : tp === 'venda' ? '#venda/' + d.id : '#locacao/' + d.id;
+const cliNF = (tp, d) => !d ? {} : tp === 'locacao' ? { nome: d.nome, doc: d.doc, email: d.email, tel: d.tel } : { ...(d.cliente || {}) };
+const valorNF = (tp, d) => { if (!d) return 0; const r = tp !== 'locacao' && reciboDe(d); return r ? Number(r.total) || 0 : tp === 'os' ? P.totalOS(d) : tp === 'venda' ? totalVenda(d) : totalLoc(d); };
+const todasNotas = () => [['os', S.os], ['venda', S.vendas], ['locacao', S.locacoes || []]].flatMap(([tp, arr]) => arr.flatMap(d => (d.notas || []).map(n => ({ n, tp, d }))));
+const ehPJ = c => digitos(c && c.doc).length === 14;
+const notaOk = n => n.status !== 'cancelada';
+const tipoNFc = n => String(n.tipo || '').split(' ')[0];
+const enviadaNF = n => (n.envios || []).length ? n.envios[n.envios.length - 1] : null;
+// O que falta emitir: serviço concluído ou venda para CNPJ sem nota, e mensalidade do mês de contrato com CNPJ
+function faltaNota(mes) {
+  const r = [];
+  S.os.filter(o => o.status === 'concluida' && ehPJ(o.cliente) && !(o.notas || []).some(notaOk)).forEach(o => r.push({ tp: 'os', d: o }));
+  S.vendas.filter(v => ehPJ(v.cliente) && !(v.notas || []).some(notaOk)).forEach(v => r.push({ tp: 'venda', d: v }));
+  locAtivas().filter(l => ehPJ({ doc: l.doc }) && (l.inicio || '').slice(0, 7) <= mes && !(l.notas || []).some(n => notaOk(n) && n.mes === mes)).forEach(l => r.push({ tp: 'locacao', d: l, mes }));
+  return r;
+}
+const itemNota = ({ n, tp, d }) => { const e = enviadaNF(n), c = n.tomador || cliNF(tp, d);
+  return `<a class="item" href="#nota/${n.id}"><div class="m"><b>${esc(tipoNFc(n))} nº ${esc(n.numero)} · ${esc(c.nome || '')}</b><span>${dBR(n.data)} · ${esc(refNF(tp, d))}${n.mes ? ' · ' + esc(nomeMes(n.mes)) : ''}</span>${n.status === 'cancelada' ? '<span class="tag t-recusada">Cancelada</span>' : e ? `<span class="tag t-concluida">Enviada ${dBR(e.q.slice(0, 10))}</span>` : '<span class="tag t-orcamento">Não enviada</span>'}</div><div class="r">${brl(n.valor)}</div></a>`; };
+// Cartão "Nota fiscal" na OS, na venda e no contrato
+const cartaoNF = (tp, d) => {
+  const ns = d.notas || [], pj = ehPJ(cliNF(tp, d));
+  return `<div class="card"><h3>Nota fiscal</h3>
+    ${ns.length ? `<div class="list">${ns.map(n => itemNota({ n, tp, d })).join('')}</div>` : `<p class="muted" style="margin-top:-6px">${pj ? '<b>Cliente com CNPJ:</b> emita a nota no Emissor Nacional e registre aqui o número e o envio.' : 'Cliente pessoa física: o recibo basta. Se ele pedir nota, registre aqui.'}</p>`}
+    <div class="btns" style="margin-top:10px"><button class="btn ${pj && !ns.some(notaOk) ? 'ok' : 'sec'}" data-go="#nota/nova/${tp}/${d.id}">+ Registrar nota fiscal</button>${pj && !ns.length ? `<a class="btn sec" href="${URL_EMISSOR}" target="_blank" rel="noopener">Abrir Emissor Nacional ↗</a>` : ''}</div></div>`;
+};
+const msgNF = (n, tp, d) => { const c = n.tomador || cliNF(tp, d); return `Olá, ${primeiro(c.nome)}! Segue a nota fiscal (${tipoNFc(n)} nº ${n.numero}) da ${S.cfg.nome || 'Bulk Ink Express'}, referente a ${refNF(tp, d)}${n.mes ? ` (mensalidade de ${nomeMes(n.mes)})` : ''}, no valor de ${brl(n.valor)}.\n\nObrigado pela confiança!`; };
+
+telas.notas = () => {
+  const mes = hoje().slice(0, 7), falta = faltaNota(mes);
+  const todas = todasNotas().sort((a, b) => (b.n.data || '').localeCompare(a.n.data || '') || (Number(b.n.numero) || 0) - (Number(a.n.numero) || 0));
+  const doMes = todas.filter(x => (x.n.data || '').startsWith(mes) && notaOk(x.n)), naoEnv = todas.filter(x => notaOk(x.n) && !enviadaNF(x.n));
+  let f = 'todas', q = '';
+  main().innerHTML = `<h2>Notas fiscais</h2>
+    <p class="muted" style="margin-top:-8px">Para empresa (CNPJ): emita a nota no Emissor Nacional e registre aqui o número, a data e o envio. Para pessoa física, o recibo basta.</p>
+    <div class="btns"><a class="btn" href="${URL_EMISSOR}" target="_blank" rel="noopener">Abrir o Emissor Nacional ↗</a><button class="btn sec" data-go="#nota/nova">+ Registrar nota</button></div>
+    <div class="kpis" style="margin-top:14px">
+      <div class="kpi"><span>Emitidas em ${esc(nomeMes(mes))}</span><b>${doMes.length}</b><span>${brl(doMes.reduce((s, x) => s + (Number(x.n.valor) || 0), 0))}</span></div>
+      <div class="kpi"><span>Falta emitir</span><b>${falta.length}</b><span>clientes com CNPJ</span></div>
+      <div class="kpi"><span>Falta enviar</span><b>${naoEnv.length}</b><span>ao cliente</span></div>
+    </div>
+    ${falta.length ? `<div class="card"><h3>Falta emitir (${falta.length})</h3>${falta.map(x => `<div class="item" style="cursor:default;margin-bottom:8px"><div class="m"><b>${esc(refNF(x.tp, x.d))} · ${esc(cliNF(x.tp, x.d).nome || '')}</b><span>${x.mes ? 'Mensalidade de ' + esc(nomeMes(x.mes)) : dBR(x.d.concluidoEm || x.d.data)} · ${brl(valorNF(x.tp, x.d))}</span></div><button class="btn ok" style="min-height:40px;padding:8px 12px;flex:none" data-go="#nota/nova/${x.tp}/${x.d.id}${x.mes ? '/' + x.mes : ''}">Registrar</button></div>`).join('')}</div>` : ''}
+    <label class="f" style="margin:12px 0"><input id="q" type="search" placeholder="Buscar por número, cliente ou CNPJ"></label>
+    <div class="chips" id="chNF"><button data-f="todas" aria-pressed="true">Todas</button><button data-f="nenv" aria-pressed="false">Não enviadas</button><button data-f="mes" aria-pressed="false">Deste mês</button><button data-f="canc" aria-pressed="false">Canceladas</button></div>
+    <div class="list" id="lst"></div>`;
+  const filtros = { todas: x => notaOk(x.n), nenv: x => notaOk(x.n) && !enviadaNF(x.n), mes: x => (x.n.data || '').startsWith(mes), canc: x => !notaOk(x.n) };
+  const draw = () => {
+    const ql = q.toLowerCase(), qd = digitos(q);
+    const arr = todas.filter(filtros[f]).filter(x => { if (!q) return true; const s = JSON.stringify([x.n.numero, x.n.tomador, refNF(x.tp, x.d)]).toLowerCase(); return s.includes(ql) || (qd.length >= 3 && digitos(s).includes(qd)); });
+    $('#lst').innerHTML = arr.length ? arr.map(itemNota).join('') : `<p class="empty">${todas.length ? 'Nada por aqui.' : 'Nenhuma nota registrada ainda.'}</p>`;
+  };
+  $('#chNF').onclick = e => { const b = e.target.closest('button'); if (!b) return; f = b.dataset.f; $$('#chNF button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); };
+  $('#q').oninput = e => { q = e.target.value.trim(); draw(); };
+  main().onclick = e => { const b = e.target.closest('[data-go]'); if (b) ir(b.dataset.go); };
+  draw();
+};
+
+// #nota/nova[/tp/id[/mes]] · #nota/<id> · #nota/<id>/editar
+telas.nota = (a, b, c, d) => {
+  if (a === 'nova') return formNota(null, b, c, d);
+  const x = todasNotas().find(y => y.n.id === a); if (!x) return ir('#notas');
+  if (b === 'editar') return formNota(x);
+  const { n, tp } = x, dono = x.d, cli = n.tomador || cliNF(tp, dono), env = n.envios || [];
+  const nomeA = () => `Nota-${slug(n.numero) || 'sn'}-${slug(cli.nome) || 'cliente'}${/^data:image\/png/.test(arq || '') ? '.png' : /^data:image/.test(arq || '') ? '.jpg' : '.pdf'}`;
+  main().innerHTML = `<h2>${esc(tipoNFc(n))} nº ${esc(n.numero)} ${n.status === 'cancelada' ? '<span class="tag t-recusada">Cancelada</span>' : env.length ? '<span class="tag t-concluida">Enviada</span>' : '<span class="tag t-orcamento">Não enviada</span>'}</h2>
+    <div class="card">
+      <div class="row"><span>Referente a</span><span><a href="${linkNF(tp, dono)}">${esc(refNF(tp, dono))}</a>${n.mes ? ' · ' + esc(nomeMes(n.mes)) : ''}</span></div>
+      <div class="row"><span>Cliente</span><span>${esc(cli.nome || '-')}</span></div><div class="row"><span>CPF/CNPJ</span><span>${esc(cli.doc || '-')}</span></div>
+      ${cli.email ? `<div class="row"><span>E-mail</span><span>${esc(cli.email)}</span></div>` : ''}
+      <div class="row"><span>Tipo</span><span>${esc(n.tipo)}</span></div><div class="row"><span>Data de emissão</span><span>${dBR(n.data)}</span></div>
+      ${n.codigo ? `<div class="row"><span>Código / chave</span><span style="word-break:break-all">${esc(n.codigo)}</span></div>` : ''}${n.obs ? `<div class="row"><span>Observação</span><span>${esc(n.obs)}</span></div>` : ''}
+      <div class="tot" style="margin-top:10px"><span>Valor</span><span>${brl(n.valor)}</span></div></div>
+    ${n.status !== 'cancelada' ? `<div class="card"><h3>Enviar ao cliente</h3><div id="arqNF"><p class="muted">Procurando o PDF da nota…</p></div>
+      ${env.length ? `<div style="margin-top:10px">${env.map(e => `<div class="row"><span>${new Date(e.q).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span><span>${e.via === 'wa' ? 'WhatsApp' : e.via === 'email' ? 'E-mail' : 'Enviada por fora'}</span></div>`).join('')}</div>` : ''}
+      <button class="btn sec" style="margin-top:10px;width:100%" data-a="fora">Já enviei por fora (marcar como enviada)</button></div>` : ''}
+    <div class="btns"><button class="btn sec" data-go="#nota/${n.id}/editar">Editar</button>${n.status === 'cancelada' ? '<button class="btn sec" data-a="reativar">Desfazer cancelamento</button>' : '<button class="btn sec" data-a="cancelar">Nota foi cancelada</button>'}<button class="btn bad" data-a="del">Excluir registro</button></div>`;
+  let arq = null;
+  (async () => {
+    const box = $('#arqNF'); if (!box) return;
+    arq = await ARQNF.get(n.id).catch(() => null);
+    box.innerHTML = arq ? `<div class="btns"><button class="btn wa" data-a="wa">${ICO.wa}Enviar por WhatsApp</button><button class="btn mail" data-a="email">${ICO.mail}Enviar por e-mail</button></div><button class="btn sec" style="margin-top:10px;width:100%" data-a="ver">${ICO.doc}Ver a nota</button>`
+      : `<p class="muted" style="margin:0">${n.arquivo ? 'O PDF desta nota foi anexado em outro aparelho.' : 'Anexe o PDF da nota (baixado do Emissor Nacional) para enviar pelo app.'} <a href="#nota/${n.id}/editar">Anexar PDF →</a></p>`;
+  })();
+  main().onclick = async ev => {
+    const bt = ev.target.closest('[data-a],[data-go]'); if (!bt) return; if (bt.dataset.go) return ir(bt.dataset.go);
+    const ac = bt.dataset.a;
+    const marca = async via => { (n.envios = n.envios || []).push({ q: agora(), via }); await salvar(); render(); };
+    if (ac === 'ver' && arq) abrirArquivo(await blobDe(arq), nomeA());
+    if ((ac === 'wa' || ac === 'email') && arq) { if (await enviar(ac, await blobDe(arq), nomeA(), cli, msgNF(n, tp, dono))) await marca(ac); }
+    if (ac === 'fora') await marca('fora');
+    if (ac === 'cancelar' && confirm('Marcar esta nota como cancelada?')) { n.status = 'cancelada'; await salvar(); render(); }
+    if (ac === 'reativar') { n.status = 'emitida'; await salvar(); render(); }
+    if (ac === 'del' && confirm('Excluir este registro de nota? A nota em si continua no Emissor Nacional.')) { dono.notas = (dono.notas || []).filter(y => y !== n); ARQNF.del(n.id); await salvar(); ir(linkNF(tp, dono)); }
+  };
+};
+
+function formNota(x, tp0, id0, mes0) {
+  const nova = !x, n = x ? x.n : { tipo: TIPOS_NF[0], data: hoje() };
+  let tp = x ? x.tp : tp0, dono = x ? x.d : donoNF(tp0, id0);
+  const ops = [
+    ...porData(S.os.filter(o => o.status !== 'recusada')).slice(0, 60).map(o => ['os', o]),
+    ...porData(S.vendas).slice(0, 60).map(v => ['venda', v]),
+    ...(S.locacoes || []).filter(l => l.status !== 'encerrada' || (dono && l.id === dono.id)).map(l => ['locacao', l])
+  ];
+  const optTxt = (t, d) => `${refNF(t, d)} · ${cliNF(t, d).nome || ''} · ${brl(valorNF(t, d))}`;
+  const ini = nova && dono ? { tomador: cliNF(tp, dono), valor: valorNF(tp, dono), mes: tp === 'locacao' ? (mes0 || hoje().slice(0, 7)) : '' } : {};
+  const t = n.tomador || ini.tomador || {};
+  main().innerHTML = `<h2>${nova ? 'Registrar nota fiscal' : 'Editar nota ' + esc(n.numero)}</h2>
+    <p class="muted" style="margin-top:-8px">Emita a nota no <a href="${URL_EMISSOR}" target="_blank" rel="noopener">Emissor Nacional</a> e copie aqui o número. Baixe o PDF da nota e anexe para enviar ao cliente pelo app.</p>
+    <form id="fn" autocomplete="off">
+      <div class="card"><label class="f">Referente a<select name="ref"><option value="">Escolha a OS, a venda ou o contrato</option>
+        ${[['os', 'Ordens de serviço'], ['venda', 'Vendas'], ['locacao', 'Locação e planos']].map(([k, r]) => { const it = ops.filter(o => o[0] === k); return it.length ? `<optgroup label="${r}">${it.map(([t2, d]) => `<option value="${t2}:${d.id}" ${dono && dono.id === d.id ? 'selected' : ''}>${esc(optTxt(t2, d))}</option>`).join('')}</optgroup>` : ''; }).join('')}
+      </select></label>
+      <div class="grid g2" style="margin-top:12px">
+        <label class="f">Tipo de nota<select name="tipo">${TIPOS_NF.map(y => `<option ${y === n.tipo ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+        <label class="f">Número da nota *<input name="numero" inputmode="numeric" required value="${esc(n.numero)}"></label>
+        <label class="f">Data de emissão<input type="date" name="data" value="${esc(n.data || hoje())}"></label>
+        <label class="f">Valor (R$)<input name="valor" class="money" inputmode="decimal" value="${esc(mIn(n.valor ?? ini.valor))}"></label>
+        <label class="f" id="mesBox">Mês da mensalidade<input type="month" name="mes" value="${esc(n.mes || ini.mes || '')}"></label>
+      </div></div>
+      <div class="card"><h3>Cliente da nota (tomador)</h3><div class="grid g2">
+        <label class="f">Nome ou razão social<input name="t_nome" value="${esc(t.nome)}"></label>
+        <label class="f">CPF ou CNPJ<input name="t_doc" inputmode="numeric" value="${esc(t.doc)}"></label>
+        <label class="f">E-mail<input name="t_email" type="email" inputmode="email" value="${esc(t.email)}"></label>
+        <label class="f">WhatsApp<input name="t_tel" type="tel" inputmode="tel" value="${esc(t.tel)}"></label></div></div>
+      <div class="card"><label class="f">Código de verificação ou chave de acesso (opcional)<input name="codigo" value="${esc(n.codigo)}"></label>
+        <label class="f" style="margin-top:12px">PDF da nota ${n.arquivo ? `<small class="muted">(já anexado: ${esc(n.arquivo)}. Escolha outro só para trocar)</small>` : ''}<input name="arq" type="file" accept="application/pdf,image/*"></label>
+        <label class="f" style="margin-top:12px">Observação<input name="obs" value="${esc(n.obs)}"></label></div>
+      <div class="sticky-save"><button class="btn big" type="submit">${nova ? 'Salvar nota' : 'Salvar alterações'}</button></div>
+    </form>`;
+  const f = $('#fn'); moneyBlur(f); telMask(f.t_tel);
+  const verMes = () => { $('#mesBox').style.display = f.ref.value.startsWith('locacao:') ? '' : 'none'; };
+  verMes();
+  f.ref.onchange = () => {
+    verMes(); const [t2, id] = f.ref.value.split(':'), d = donoNF(t2, id); if (!d) return;
+    const c = cliNF(t2, d); f.t_nome.value = c.nome || ''; f.t_doc.value = c.doc || ''; f.t_email.value = c.email || ''; f.t_tel.value = c.tel || '';
+    f.valor.value = mIn(valorNF(t2, d)); if (t2 === 'locacao' && !f.mes.value) f.mes.value = hoje().slice(0, 7);
+    if (t2 === 'venda' && f.tipo.value === TIPOS_NF[0] && !d.itens.some(i => i.cat === 'Serviço')) f.tipo.value = TIPOS_NF[1];
+  };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const [t2, id] = f.ref.value.split(':'), d = donoNF(t2, id);
+    if (!d) { toast('Escolha a que a nota se refere (OS, venda ou contrato).'); return; }
+    const numero = f.numero.value.trim(); if (!numero) { toast('Coloque o número da nota.'); f.numero.focus(); return; }
+    const dup = todasNotas().find(y => y.n !== n && notaOk(y.n) && String(y.n.numero) === numero && y.n.tipo === f.tipo.value);
+    if (dup && !confirm(`Já existe a ${tipoNFc(dup.n)} nº ${numero} (${refNF(dup.tp, dup.d)}). Salvar mesmo assim?`)) return;
+    const file = f.arq.files[0];
+    if (file && file.size > 8e6) { toast('Arquivo grande demais (máx. 8 MB).'); return; }
+    Object.assign(n, { tipo: f.tipo.value, numero, data: f.data.value || hoje(), valor: money(f.valor.value), mes: t2 === 'locacao' ? f.mes.value : '',
+      tomador: { nome: f.t_nome.value.trim(), doc: f.t_doc.value.trim(), email: f.t_email.value.trim(), tel: f.t_tel.value.trim() }, codigo: f.codigo.value.trim(), obs: f.obs.value.trim() });
+    if (nova) Object.assign(n, { id: uid(), status: 'emitida', envios: [], criado: agora() });
+    if (file) { try { await ARQNF.set(n.id, await lerArquivo(file)); n.arquivo = file.name; } catch (er) { toast('Não consegui guardar o arquivo.'); } }
+    if (x && x.d !== d) x.d.notas = (x.d.notas || []).filter(y => y !== n);
+    d.notas = d.notas || []; if (!d.notas.includes(n)) d.notas.push(n);
+    await salvar(); toast('Nota salva.'); ir('#nota/' + n.id);
+  };
+}
+
+// ===== Checklist de teste: cabeça de impressão e impressora seminova vendidas =====
+const CK_TESTE = {
+  cabeca: ['Teste de jatos (nozzle check) completo, sem falhas', 'Preto: todos os jatos OK', 'Ciano (azul): todos os jatos OK', 'Magenta (vermelho): todos os jatos OK', 'Amarelo: todos os jatos OK',
+    'Alinhamento do cabeçote OK', 'Página de teste sem listras nem manchas', 'Conector e cabo flat sem dano nem oxidação', 'Sem vazamento e sem ar na cabeça', 'Cabeça limpa e protegida para a entrega'],
+  seminova: ['Liga e inicia sem erro (sem luzes piscando)', 'Teste de jatos (nozzle check) completo nas 4 cores', 'Impressão em preto sem listras', 'Impressão colorida sem listras nem manchas', 'Alinhamento OK',
+    'Puxa o papel sem travar', 'Scanner e cópia funcionando', 'Wi-Fi ou USB conectando', 'Almofadas verificadas ou zeradas', 'Tanques e mangueiras sem vazamento nem ar', 'Limpeza interna e externa feita', 'Acompanha cabo de força e cabo USB']
+};
+const tipoTeste = i => !i ? '' : i.cat === 'Impressora seminova' ? 'seminova' : (i.cat === 'Peça' && /cabe[çc]a|cabe[çc]ote|print ?head/i.test(i.desc || '')) ? 'cabeca' : '';
+const itensTeste = v => (v.itens || []).filter(i => i.uid && tipoTeste(i));
+const testeDe = (v, i) => i && i.uid ? (v.testes || {})[i.uid] : null;
+const extraTeste = (v, i) => { const t = testeDe(v, i); if (!t || !t.data) return ''; return t.codigo ? ` (cód. ${t.codigo}, testada)` : t.serie ? ` (série ${t.serie}, testada)` : ' (testada)'; };
+const FOTO_T = { jatos: 'Teste de jatos (nozzle check)', impressao: 'Teste de impressão' };
+const cartaoTestes = v => itensTeste(v).map(i => {
+  const tp = tipoTeste(i), t = testeDe(v, i), tot = CK_TESTE[tp].length, ok = t ? (t.ok || []).length : 0, nf = t ? (t.fotos || []).length : 0, falta = tp === 'cabeca' ? !(t && t.codigo) : !(t && t.serie);
+  return `<div class="card"><h3>${tp === 'cabeca' ? 'Checklist da cabeça de impressão' : 'Checklist da impressora seminova'}</h3><p class="muted" style="margin-top:-6px">${esc(i.desc || i.cat)}</p>
+  ${t && t.data ? `<p>${ok === tot ? '<span class="tag t-concluida">Tudo OK</span>' : `<span class="tag t-orcamento">${ok} de ${tot} OK</span>`} ${falta ? `<b>Falta ${tp === 'cabeca' ? 'o código da cabeça' : 'o nº de série'}</b>` : esc(tp === 'cabeca' ? 'Código ' + t.codigo : 'Série ' + t.serie)} · ${nf} foto(s) · ${dBR(t.data)}</p>
+    <div class="btns"><button class="btn sec" data-go="#teste/${v.id}/${i.uid}">Ver ou editar</button><button class="btn sec" data-a="laudo" data-u="${i.uid}">${ICO.doc}Laudo em PDF</button></div>
+    <div class="btns" style="margin-top:10px"><button class="btn wa" data-a="laudo-wa" data-u="${i.uid}">${ICO.wa}Laudo por WhatsApp</button><button class="btn mail" data-a="laudo-email" data-u="${i.uid}">${ICO.mail}Laudo por e-mail</button></div>`
+  : `<p class="muted">Antes de entregar: faça o teste, marque o checklist, coloque ${tp === 'cabeca' ? 'o código da cabeça' : 'o nº de série'} e anexe as fotos dos testes.</p><button class="btn big ok" data-go="#teste/${v.id}/${i.uid}">Fazer checklist de teste</button>`}</div>`;
+}).join('');
+async function laudoDe(v, u) {
+  const i = v.itens.find(x => x.uid === u), tp = tipoTeste(i), t = testeDe(v, i) || {}, fotos = [];
+  for (const ft of (t.fotos || [])) { const src = await FOTO.get(ft.id).catch(() => null); if (src) fotos.push({ src, leg: FOTO_T[ft.tipo] || 'Teste' }); }
+  return { blob: P.laudoTeste({ tipo: tp, num: v.num, data: v.data, cliente: v.cliente, desc: i.desc || i.cat, teste: t, lista: CK_TESTE[tp], fotos }, S.cfg, LOGO), nome: nomeArq('Laudo-teste', v.num, v.cliente?.nome) };
+}
+const msgLaudo = v => `Olá, ${primeiro(v.cliente?.nome)}! Segue o laudo de teste da sua compra (venda nº ${num(v.num)}) na ${S.cfg.nome || 'Bulk Ink Express'}, com o checklist e as fotos do teste de impressão.\n\nObrigado pela confiança!`;
+
+telas.teste = (vid, u) => {
+  const v = S.vendas.find(x => x.id === vid), i = v && v.itens.find(x => x.uid === u); if (!i) return ir('#vendas');
+  const tp = tipoTeste(i) || 'cabeca', L = CK_TESTE[tp], t = Object.assign({ ok: [], fotos: [] }, testeDe(v, i) || {});
+  if (tp === 'seminova' && !t.serie && v.equip?.serie) t.serie = v.equip.serie;
+  main().innerHTML = `<h2>${tp === 'cabeca' ? 'Teste da cabeça de impressão' : 'Teste da impressora seminova'}</h2>
+  <p class="muted" style="margin-top:-8px">Venda ${num(v.num)} · ${esc(v.cliente?.nome || '')} · ${esc(i.desc || i.cat)}</p>
+  <form id="ft" autocomplete="off">
+    <div class="card"><div class="grid g2">
+      ${tp === 'cabeca' ? `<label class="f">Código da cabeça *<input name="codigo" value="${esc(t.codigo)}" placeholder="Ex.: FA04010"></label><label class="f">Serve nos modelos<input name="compat" value="${esc(t.compat)}" placeholder="Ex.: L3150, L3250, L4260"></label>`
+      : `<label class="f">Nº de série da impressora *<input name="serie" value="${esc(t.serie)}"></label><label class="f">Contador de páginas<input name="contador" inputmode="numeric" value="${esc(t.contador)}"></label><label class="f">Almofadas (%)<input name="almofadas" inputmode="decimal" value="${esc(t.almofadas)}" placeholder="Ex.: 0 depois do reset"></label>`}
+      <label class="f">Data do teste<input type="date" name="data" value="${esc(t.data || hoje())}"></label></div></div>
+    <div class="card"><div class="row" style="border:0;padding:0 0 6px"><h3 style="margin:0">Verificações</h3><button type="button" class="linkbtn" id="tudo">Marcar tudo</button></div>
+      <p class="muted" style="margin-top:0">Marque o que foi testado e passou.</p>
+      <div class="chk">${L.map((y, k) => `<label><input type="checkbox" name="ok" value="${k}" ${t.ok.includes(k) ? 'checked' : ''}><span>${esc(y)}</span></label>`).join('')}</div></div>
+    <div class="card" id="fotos"><h3>Fotos dos testes</h3><p class="muted" style="margin-top:-6px">Fotografe a folha do teste de jatos e a página de teste. Elas vão no laudo em PDF para o cliente.</p>
+      ${Object.entries(FOTO_T).map(([k, r]) => `<div style="margin-top:12px"><b style="color:var(--navy)">${r}</b><div class="fotos">${t.fotos.filter(ft => ft.tipo === k).map(ft => `<button type="button" class="ft" data-foto="${ft.id}" aria-label="Ver foto"><span class="muted">…</span></button>`).join('')}<label class="ft add"><input type="file" accept="image/*" capture="environment" multiple hidden data-addfoto="${k}"><span>+ Foto</span></label></div></div>`).join('')}
+    </div>
+    <div class="card"><label class="f">Observações<textarea name="obs" placeholder="Ex.: testada na L3150 da bancada">${esc(t.obs)}</textarea></label></div>
+    <div class="sticky-save"><button class="btn big" type="submit">Salvar checklist</button></div>
+  </form>`;
+  const f = $('#ft');
+  const guarda = () => {
+    const fd = new FormData(f);
+    ['codigo', 'compat', 'serie', 'contador', 'almofadas', 'obs'].forEach(k => { if (f[k]) t[k] = f[k].value.trim(); });
+    t.data = f.data.value || hoje(); t.ok = fd.getAll('ok').map(Number); t.tipo = tp;
+    (v.testes = v.testes || {})[u] = t;
+    if (tp === 'seminova' && t.serie) { v.equip = v.equip || {}; if (!v.equip.serie) v.equip.serie = t.serie; }
+  };
+  $('#tudo').onclick = () => { const cks = $$('input[name=ok]', f), todos = cks.every(c => c.checked); cks.forEach(c => c.checked = !todos); };
+  $$('#fotos [data-foto]').forEach(async b => {
+    const src = await FOTO.get(b.dataset.foto).catch(() => null);
+    b.innerHTML = src ? `<img src="${src}" alt="">` : '<span class="muted">sem foto</span>';
+    b.onclick = e => {
+      e.stopPropagation(); if (!src) return;
+      const el = document.createElement('div'); el.className = 'foto-full';
+      el.innerHTML = `<img src="${src}" alt="Foto do teste"><div class="btns" style="width:min(520px,92vw)"><button class="btn sec" type="button" data-x="fechar">Fechar</button><button class="btn bad" type="button" data-x="apagar">Apagar foto</button></div>`;
+      el.onclick = async ev => {
+        const xx = ev.target.dataset.x;
+        if (xx === 'apagar') { if (!confirm('Apagar esta foto?')) return; guarda(); t.fotos = t.fotos.filter(ft => ft.id !== b.dataset.foto); await FOTO.del(b.dataset.foto); await salvar(); el.remove(); telas.teste(vid, u); }
+        else if (xx === 'fechar' || ev.target === el) el.remove();
+      };
+      document.body.appendChild(el);
+    };
+  });
+  $$('#fotos [data-addfoto]').forEach(inp => inp.onchange = async () => {
+    const k = inp.dataset.addfoto, files = [...inp.files]; if (!files.length) return;
+    toast('Salvando foto…'); guarda();
+    let n = 0;
+    for (const file of files) {
+      try {
+        const quando = new Date(), leg = `Venda ${num(v.num)} · ${k === 'jatos' ? 'TESTE DE JATOS' : 'TESTE DE IMPRESSÃO'} · ${quando.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`;
+        const dataUrl = await prepararFoto(file, leg), id = uid();
+        await FOTO.set(id, dataUrl); t.fotos.push({ id, tipo: k, q: quando.toISOString() }); n++;
+      } catch (e) { toast('Não consegui abrir essa foto.'); }
+    }
+    if (n) { await salvar(); toast(`${n} foto(s) salva(s).`); const y = window.scrollY; telas.teste(vid, u); window.scrollTo(0, y); }
+  });
+  f.onsubmit = async e => {
+    e.preventDefault(); guarda();
+    if (tp === 'cabeca' && !t.codigo) { toast('Coloque o código da cabeça.'); f.codigo.focus(); return; }
+    if (tp === 'seminova' && !t.serie) { toast('Coloque o nº de série da impressora.'); f.serie.focus(); return; }
+    if (!t.fotos.length && !confirm('Nenhuma foto do teste foi anexada. Salvar assim mesmo?')) return;
+    await salvar(); toast('Checklist salvo.'); ir('#venda/' + v.id);
+  };
+};
+
+// ===== Relatório mensal do negócio (PDF para mandar por e-mail) =====
+const MESX = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const mesExt = m => { const [y, mm] = m.split('-').map(Number); return `${MESX[mm - 1]} de ${y}`; };
+const valVenda = v => { const r = reciboDe(v); return r ? Number(r.total) || 0 : totalVenda(v); };
+const servDoMes = m => S.recibos.filter(r => r.tipo !== 'venda' && (r.data || '').startsWith(m));
+const vendDoMes = m => S.vendas.filter(v => (v.data || '').startsWith(m));
+const fatDoMes = m => servDoMes(m).reduce((a, r) => a + (Number(r.total) || 0), 0) + vendDoMes(m).reduce((a, v) => a + valVenda(v), 0);
+function relatorioPDF(mes) {
+  const cres = arr => [...arr].sort((a, b) => (a.data || '').localeCompare(b.data || '') || (a.num || 0) - (b.num || 0));
+  const servR = cres(servDoMes(mes)), vendM = cres(vendDoMes(mes));
+  const sF = servR.reduce((a, r) => a + (Number(r.total) || 0), 0), vF = vendM.reduce((a, v) => a + valVenda(v), 0), fat = sF + vF;
+  const ant = mesAnt(mes, 1), fatAnt = fatDoMes(ant);
+  const fimMes = mes + '-31', locs = (S.locacoes || []).filter(l => l.status !== 'encerrada' && (l.inicio || '') <= fimMes), locV = locs.reduce((s, l) => s + totalLoc(l), 0);
+  const osM = S.os.filter(o => (o.data || '').startsWith(mes)), env = osM.filter(o => o.orcData), apr = env.filter(o => ['aprovada', 'concluida'].includes(o.status));
+  const notas = todasNotas().filter(x => (x.n.data || '').startsWith(mes)).sort((a, b) => (a.n.data || '').localeCompare(b.n.data || '')), nOk = notas.filter(x => notaOk(x.n));
+  const falta = faltaNota(mes);
+  const pag = {}; servR.forEach(r => { const k = r.pagamento || 'Outro'; (pag[k] = pag[k] || [0, 0])[0]++; pag[k][1] += Number(r.total) || 0; });
+  vendM.forEach(v => { const r = reciboDe(v), k = (r && r.pagamento) || v.pagamento || 'Outro'; (pag[k] = pag[k] || [0, 0])[0]++; pag[k][1] += valVenda(v); });
+  const svc = {}; S.os.filter(o => o.status === 'concluida' && (o.concluidoEm || o.data || '').startsWith(mes)).forEach(o => P.servicos(o).forEach(s => svc[s.servico] = (svc[s.servico] || 0) + 1));
+  const av = (S.avaliacoes || []).filter(a => String(a.recebido || '').slice(0, 7) === mes && a.nota >= 1);
+  const est = saldoEstoque().filter(x => x.saldo <= Number((S.estMin || {})[x.categoria + '|' + x.descricao.toLowerCase()] ?? EST_MIN[x.categoria] ?? 1));
+  const pct = (a, b) => b ? `${a >= b ? '+' : '-'}${Math.abs(Math.round((a - b) / b * 100))}% vs ${nomeMes(ant)}` : `sem dados de ${nomeMes(ant)}`;
+  const tot = (n, v) => { const r = Array(n).fill(''); r[n - 2] = { t: 'Total', b: true }; r[n - 1] = { t: brl(v), b: true }; return r; };
+  const R = {
+    mesNome: mesExt(mes).replace(/^./, c => c.toUpperCase()), gerado: hoje(),
+    kpis: [
+      ['Faturamento do mês', brl(fat), pct(fat, fatAnt)], ['Serviços', brl(sF), `${servR.length} recibo(s)`], ['Vendas', brl(vF), `${vendM.length} venda(s)`], ['Ticket médio', brl(servR.length + vendM.length ? fat / (servR.length + vendM.length) : 0), 'por atendimento'],
+      ['Locações e planos', brl(locV), `${locs.length} contrato(s) · por mês`], ['Atendimentos abertos', String(osM.length), 'OS no mês'], ['Orçamentos aprovados', env.length ? Math.round(apr.length / env.length * 100) + '%' : '-', `${apr.length} de ${env.length}`], ['Notas fiscais', String(nOk.length), `${brl(nOk.reduce((s, x) => s + (Number(x.n.valor) || 0), 0))}${falta.length ? ` · ${falta.length} a emitir` : ''}`]
+    ],
+    blocos: [
+      { tit: `Serviços (${servR.length})`, vazio: 'Nenhum serviço com recibo neste mês.',
+        cols: [{ t: 'Data', w: 21 }, { t: 'Recibo', w: 16 }, { t: 'Cliente', w: 40 }, { t: 'Serviço', w: 61 }, { t: 'Pagamento', w: 24 }, { t: 'Valor', w: 24, a: 'r' }],
+        linhas: servR.length ? [...servR.map(r => [dBR(r.data), num(r.num), { t: r.cliente?.nome || '', s: r.cliente?.doc || '' }, { t: (r.itens || []).map(i => i.desc).join(', '), s: [r.ref, P.equipTxt(r.equip)].filter(Boolean).join(' · ') }, r.pagamento || '', brl(r.total)]), tot(6, sF)] : [] },
+      { tit: `Vendas (${vendM.length})`, vazio: 'Nenhuma venda neste mês.',
+        cols: [{ t: 'Data', w: 21 }, { t: 'Venda', w: 16 }, { t: 'Cliente', w: 40 }, { t: 'Itens', w: 61 }, { t: 'Pagamento', w: 24 }, { t: 'Valor', w: 24, a: 'r' }],
+        linhas: vendM.length ? [...vendM.map(v => { const r = reciboDe(v); return [dBR(v.data), num(v.num), { t: v.cliente?.nome || '', s: v.cliente?.doc || '' }, { t: v.itens.map(i => `${i.qtd}x ${i.desc || i.cat}${extraTeste(v, i)}`).join(', '), s: r ? `Recibo ${num(r.num)}` : 'Sem recibo' }, (r && r.pagamento) || v.pagamento || '', brl(valVenda(v))]; }), tot(6, vF)] : [] },
+      { tit: `Locações e planos ativos (${locs.length})`, vazio: 'Nenhum contrato ativo.',
+        cols: [{ t: 'Contrato', w: 19 }, { t: 'Cliente', w: 58 }, { t: 'Plano', w: 44 }, { t: 'Impressoras', w: 30 }, { t: 'Por mês', w: 35, a: 'r' }],
+        linhas: locs.length ? [...locs.map(l => [num(l.num), { t: l.nome || '', s: l.doc || '' }, { t: l.plano || (ehLoc(l) ? 'Locação' : 'Plano de manutenção'), s: 'desde ' + dBR(l.inicio) }, String((l.impressoras || []).length), brl(totalLoc(l))]), tot(5, locV)] : [] },
+      { tit: `Notas fiscais (${notas.length})`, vazio: 'Nenhuma nota fiscal registrada neste mês.',
+        cols: [{ t: 'Data', w: 21 }, { t: 'Número', w: 18 }, { t: 'Tipo', w: 16 }, { t: 'Cliente', w: 45 }, { t: 'Referente', w: 30 }, { t: 'Valor', w: 26, a: 'r' }, { t: 'Enviada', w: 30 }],
+        linhas: notas.map(({ n, tp, d }) => { const e = enviadaNF(n); return [dBR(n.data), String(n.numero), tipoNFc(n), { t: (n.tomador || cliNF(tp, d)).nome || '', s: (n.tomador || cliNF(tp, d)).doc || '' }, { t: refNF(tp, d), s: n.mes ? nomeMes(n.mes) : '' }, brl(n.valor), n.status === 'cancelada' ? { t: 'Cancelada', cor: '#c0392b' } : e ? `Sim, ${dBR(e.q.slice(0, 10))}` : { t: 'Não', cor: '#c0392b' }]; }),
+        lista: falta.length ? falta.map(x => `Falta emitir: ${refNF(x.tp, x.d)} · ${cliNF(x.tp, x.d).nome || ''}${x.mes ? ' · mensalidade de ' + nomeMes(x.mes) : ''} · ${brl(valorNF(x.tp, x.d))}`) : [] },
+      { tit: 'Formas de pagamento', vazio: 'Sem recebimentos no mês.', cols: [{ t: 'Forma', w: 96 }, { t: 'Quantidade', w: 40, a: 'r' }, { t: 'Valor', w: 50, a: 'r' }],
+        linhas: Object.entries(pag).sort((a, b) => b[1][1] - a[1][1]).map(([k, [q, v]]) => [k, String(q), brl(v)]) },
+      { tit: 'Outros números do mês', lista: [
+        `Faturamento de ${nomeMes(ant)}: ${brl(fatAnt)}.`,
+        Object.keys(svc).length ? `Serviços mais feitos: ${Object.entries(svc).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} (${v})`).join(', ')}.` : 'Nenhuma OS concluída no mês.',
+        `OS em aberto agora: ${S.os.filter(o => o.status === 'aberta').length} com checklist, ${S.os.filter(o => o.status === 'orcamento').length} aguardando aprovação, ${S.os.filter(o => o.status === 'aprovada').length} em manutenção.`,
+        av.length ? `Satisfação: nota média ${(av.reduce((s, a) => s + a.nota, 0) / av.length).toFixed(1).replace('.', ',')} em ${av.length} avaliação(ões).` : 'Nenhuma avaliação de cliente no mês.',
+        est.length ? `Estoque acabando: ${est.slice(0, 8).map(x => `${x.descricao} (${x.saldo})`).join(', ')}${est.length > 8 ? ` e mais ${est.length - 8}` : ''}.` : 'Estoque sem alertas.'
+      ] }
+    ]
+  };
+  return { blob: P.relatorioMensal(R, S.cfg, LOGO), nome: `Relatorio-${mes}-${slug(S.cfg.nome) || 'Bulk-Ink-Express'}.pdf`, msg: `Relatório mensal da ${S.cfg.nome || 'Bulk Ink Express'} de ${mesExt(mes)}.\nFaturamento: ${brl(fat)} (serviços ${brl(sF)}, vendas ${brl(vF)}).\nLocações e planos: ${locs.length} contrato(s), ${brl(locV)} por mês.\nNotas fiscais emitidas: ${nOk.length}.` };
+}
+const cartaoRelatorio = mes => `<div class="card"><h3>Relatório de ${esc(nomeMes(mes))} em PDF</h3><p class="muted" style="margin-top:-6px">Tudo do mês num PDF: serviços, vendas, locações e notas fiscais, com datas, clientes e valores.${(S.relEnv || {})[mes] ? ` Enviado em ${dBR(S.relEnv[mes].slice(0, 10))}.` : ''}</p>
+  <div class="btns"><button class="btn mail" data-a="rel-email">${ICO.mail}Enviar por e-mail</button><button class="btn sec" data-a="rel-ver">${ICO.doc}Ver o PDF</button></div></div>`;
+const cartaoNotasMes = mes => { const ns = todasNotas().filter(x => (x.n.data || '').startsWith(mes) && notaOk(x.n)), f = faltaNota(mes), ne = todasNotas().filter(x => notaOk(x.n) && !enviadaNF(x.n));
+  return `<div class="card"><div class="row" style="border:0;padding:0 0 8px"><h3 style="margin:0">Notas fiscais</h3><button class="btn sec" data-go="#notas" style="min-height:38px;padding:8px 14px">Abrir controle</button></div>
+    <div class="row"><span>Emitidas em ${esc(nomeMes(mes))}</span><span>${ns.length} · ${brl(ns.reduce((s, x) => s + (Number(x.n.valor) || 0), 0))}</span></div>
+    <div class="row"><span>Falta emitir (CNPJ)</span><span>${f.length ? `<b style="color:var(--mg)">${f.length}</b>` : '0'}</span></div><div class="row"><span>Falta enviar ao cliente</span><span>${ne.length ? `<b style="color:var(--mg)">${ne.length}</b>` : '0'}</span></div></div>`; };
+async function acaoRelatorio(a, mes) {
+  const r = relatorioPDF(mes);
+  if (a === 'rel-ver') return abrirArquivo(r.blob, r.nome);
+  if (await enviar('email', r.blob, r.nome, { nome: S.cfg.nome, email: S.cfg.email }, r.msg)) { (S.relEnv = S.relEnv || {})[mes] = agora(); await salvar(true); }
+}
+
 // ===== Navegação =====
 function render() {
   const [v, a, b] = (location.hash.slice(1) || 'inicio').split('/').map(decodeURIComponent);
   main().onclick = null; window.scrollTo(0, 0);
-  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio', locacoes: 'inicio', locacao: 'inicio', contrato: 'inicio', agenda: 'inicio', visita: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
+  const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio', notas: 'inicio', nota: 'inicio', teste: 'vendas', locacoes: 'inicio', locacao: 'inicio', contrato: 'inicio', agenda: 'inicio', visita: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
   $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.n === navSel));
   if (v === 'os' && a) return telas.os_det(a);
   if (v === 'atendimento') return telas.atendimento(a || 'novo', b);
@@ -1606,7 +1945,9 @@ function render() {
   if (v === 'recibo' && a) return telas.recibo_det(a, b === 'novo');
   if (v === 'cliente') return telas.cliente(a);
   if (v === 'historico') return telas.historico(a);
-  if (v === 'negocio') return telas.negocio();
+  if (v === 'negocio') { if (/^\d{4}-\d{2}$/.test(a || '')) telas.negocio.mes = a; return telas.negocio(); }
+  if (v === 'nota') return telas.nota(...location.hash.slice(1).split('/').slice(1).map(decodeURIComponent));
+  if (v === 'teste') return telas.teste(a, b);
   if (v === 'locacao') return a === 'novo' ? telas.locacao_form('novo') : b === 'editar' ? telas.locacao_form(a) : telas.locacao_det(a);
   if (v === 'contrato' && a) return telas.contrato(a);
   if (v === 'visita') return a === 'nova' ? telas.visita_form('nova') : b === 'editar' ? telas.visita_form(a) : telas.visita_det(a, b === 'ok');

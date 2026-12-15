@@ -83,6 +83,8 @@ function zerarDados() {
     const p = PropertiesService.getScriptProperties();
     Object.keys(p.getProperties()).forEach(k => { if (k.indexOf('rast_') === 0) p.deleteProperty(k); }); // posições do radar
     p.setProperty('ZERADO', new Date().toISOString());
+    const pid = p.getProperty('PASTA'); // fotos e notas guardadas no Drive vão para a lixeira
+    if (pid) { try { DriveApp.getFolderById(pid).setTrashed(true); } catch (e) {} p.deleteProperty('PASTA'); }
   } finally { lock.releaseLock(); }
   const msg = 'Pronto: dados apagados. Cópia de antes guardada no Drive com o nome "' + copia.getName() + '". A chave e o endereço do app continuam os mesmos.';
   Logger.log(msg);
@@ -129,6 +131,12 @@ function doPost(e) {
   try { d = JSON.parse(e.postData.contents); } catch (err) { return saida({ ok: false, erro: 'dados' }); }
   // Posição do técnico a caminho: rápido, sem trava, não mexe na planilha.
   if (d.acao === 'posicao') return saida(chaveOk(d.chave) ? gravarPosicao(d) : { ok: false, erro: 'chave' });
+  // Fotos e PDFs das notas: ficam numa pasta do seu Google Drive, para todos os aparelhos verem.
+  if (d.acao === 'arquivo_put' || d.acao === 'arquivo_get' || d.acao === 'arquivo_del') {
+    if (!chaveOk(d.chave)) return saida({ ok: false, erro: 'chave' });
+    try { return saida(d.acao === 'arquivo_put' ? guardarArquivo(d.nome, d.dados) : d.acao === 'arquivo_get' ? lerArquivo(d.nome) : apagarArquivo(d.nome)); }
+    catch (err) { return saida({ ok: false, erro: String(err) }); }
+  }
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
   try {
     if (d.acao === 'pedido_site') return saida(novoPedido(d.pedido || {}));
@@ -142,7 +150,7 @@ function doPost(e) {
       if (d.Avaliacoes && d.Avaliacoes.length) { const l = depoisDoZero(d.Avaliacoes); if (l.length) gravar('Avaliacoes', l); }
       if (d.Pedidos && d.Pedidos.length) gravar('Pedidos_Site', d.Pedidos, true);
     }
-    return saida({ ok: true, dados: tudo() });
+    return saida({ ok: true, versao: 2, dados: tudo() });
   } catch (err) {
     return saida({ ok: false, erro: String(err) });
   } finally { lock.releaseLock(); }
@@ -268,4 +276,34 @@ function limparRastreios(p) {
     if (k.indexOf('rast_') !== 0) return;
     try { const r = JSON.parse(tudo[k]); if ((r.fim && agora - r.fim > RAST_FIM) || agora - r.ini > RAST_VIDA) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
   });
+}
+
+// ===== Fotos e PDFs das notas (pasta no Google Drive) =====
+const nomeOk = n => typeof n === 'string' && /^[A-Za-z0-9_-]{4,60}$/.test(n);
+function pastaArquivos() {
+  const p = PropertiesService.getScriptProperties(), id = p.getProperty('PASTA');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const f = DriveApp.createFolder('Bulk Ink · fotos e notas do app (não mexer)');
+  p.setProperty('PASTA', f.getId()); return f;
+}
+function guardarArquivo(nome, dados) {
+  const m = /^data:([\w.+\/-]+);base64,(.+)$/.exec(String(dados || ''));
+  if (!nomeOk(nome) || !m) return { ok: false, erro: 'arquivo' };
+  const pasta = pastaArquivos(), it = pasta.getFilesByName(nome);
+  while (it.hasNext()) it.next().setTrashed(true); // troca o anterior
+  pasta.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], nome));
+  return { ok: true };
+}
+function lerArquivo(nome) {
+  if (!nomeOk(nome)) return { ok: false, erro: 'arquivo' };
+  const it = pastaArquivos().getFilesByName(nome);
+  if (!it.hasNext()) return { ok: true, dados: null };
+  const b = it.next().getBlob();
+  return { ok: true, dados: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
+}
+function apagarArquivo(nome) {
+  if (!nomeOk(nome)) return { ok: false, erro: 'arquivo' };
+  const it = pastaArquivos().getFilesByName(nome);
+  while (it.hasNext()) it.next().setTrashed(true);
+  return { ok: true };
 }

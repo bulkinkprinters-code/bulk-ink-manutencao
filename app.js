@@ -38,8 +38,19 @@ const DB = {
   async set(k, v) { const db = await this.abrir(); return new Promise((ok, erro) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => ok(); tx.onerror = () => erro(tx.error); }); }
 };
 
-// ===== Fotos do equipamento (antes/depois): ficam só no aparelho, separadas dos outros dados =====
-const FOTO = { get: id => DB.get('foto:' + id), set: (id, d) => DB.set('foto:' + id, d), del: async id => { const db = await DB.abrir(); return new Promise(ok => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete('foto:' + id); tx.oncomplete = ok; tx.onerror = ok; }); } };
+// ===== Fotos (equipamento e testes): guardadas no aparelho e copiadas para a pasta do Drive, para os outros aparelhos verem =====
+const apagaChave = async k => { const db = await DB.abrir(); return new Promise(ok => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = ok; tx.onerror = ok; }); };
+const nuvemOn = () => syncOn() && (S.cfg.sync.v || 0) >= 2;
+const nomeNuvem = (k, id) => k + '-' + id;
+function filaArq(k, id, del) { S.filaArq = (S.filaArq || []).filter(x => !(x.k === k && x.id === id)); S.filaArq.push({ k, id, del: !!del }); }
+// Busca no aparelho; se não tiver (foi feita em outro aparelho), baixa do Drive e guarda aqui.
+async function pegaArq(k, id) {
+  const l = await DB.get(k + ':' + id).catch(() => null); if (l) return l;
+  if (!nuvemOn() || !navigator.onLine) return null;
+  try { const d = await chamarScript({ acao: 'arquivo_get', nome: nomeNuvem(k, id) }); if (d) { await DB.set(k + ':' + id, d); return d; } } catch (e) {}
+  return null;
+}
+const FOTO = { get: id => pegaArq('foto', id), set: async (id, d) => { await DB.set('foto:' + id, d); filaArq('foto', id); }, del: async (id, soAqui) => { await apagaChave('foto:' + id); if (!soAqui) filaArq('foto', id, true); } };
 // Diminui a foto (máx. 1280 px, JPEG) e grava data/hora e nº da OS no canto, para controle.
 function prepararFoto(file, legenda) {
   return new Promise((ok, erro) => {
@@ -237,25 +248,27 @@ telas.inicio = () => {
   const avisos = [];
   if (!S.cfg.assinatura) avisos.push('Falta a <b>assinatura da empresa</b>, que entra no orçamento, na OS e no recibo.');
   if (!S.cfg.pinHash) avisos.push('Coloque uma <b>senha</b> no app para só você abrir.');
-  const ma = mesAnt(mes, 1), avisoRel = Number(hoje().slice(8)) <= 10 && !(S.relEnv || {})[ma] && (servDoMes(ma).length || vendDoMes(ma).length) ? `<div class="warn">O <b>relatório de ${nomeMes(ma)}</b> está pronto para enviar por e-mail. <a href="#negocio/${ma}">Abrir →</a></div>` : '';
   if (!S.cfg.cnpj) avisos.push('O <b>CNPJ</b> ainda está em branco. Quando abrir a empresa, é só preencher em Ajustes.');
+  const tec = ehTec();
+  if (tec) avisos.length = 0;
+  const ma = mesAnt(mes, 1), avisoRel = !tec && Number(hoje().slice(8)) <= 10 && !(S.relEnv || {})[ma] && (servDoMes(ma).length || vendDoMes(ma).length) ? `<div class="warn">O <b>relatório de ${nomeMes(ma)}</b> está pronto para enviar por e-mail. <a href="#negocio/${ma}">Abrir →</a></div>` : '';
   const diasBk = S.backup ? Math.floor((Date.now() - new Date(S.backup)) / 864e5) : null;
   const temDados = S.os.length + S.vendas.length > 0;
   main().innerHTML = `
     ${cartaoInstalar()}
-    ${avisoRel}${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
-    ${temDados && !syncOn() && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
+    ${avisoSync()}${avisoRel}${avisos.length ? `<div class="warn">${avisos.join('<br>')}<br><a href="#ajustes">Abrir Ajustes →</a></div>` : ''}
+    ${!tec && temDados && !syncOn() && (diasBk === null || diasBk >= 7) ? `<div class="warn">Os dados ficam guardados só neste aparelho. ${diasBk === null ? 'Você ainda não fez' : `A última foi há ${diasBk} dias. Faça`} uma <b>cópia de segurança</b>. <a href="#ajustes/backup">Fazer agora →</a></div>` : ''}
     <div class="home-act">
       <button data-go="#agenda" style="background:linear-gradient(135deg,#1fa855,#0077c8)">Agenda de visitas<span>${visHoje().length ? `${visHoje().length} visita(s) hoje` : 'Marcar dia e hora, avisar no WhatsApp'}</span></button>
       <button data-go="#atendimento/novo" style="background:linear-gradient(135deg,#00AEEF,#0077c8)">+ Novo atendimento<span>Checklist que vira OS</span></button>
       <button data-go="#atendimento/novo/orcamento" style="background:linear-gradient(135deg,#7a4fd6,#EC008C)">+ Novo orçamento<span>Para enviar ao cliente</span></button>
       <button data-go="#venda/nova" style="background:linear-gradient(135deg,#ff8a00,#EC008C)">+ Nova venda<span>Impressora, tinta, peça</span></button>
       <button data-go="#locacoes" style="background:linear-gradient(135deg,#12a150,#0077c8)">Locação e planos<span>${locAtivas().length ? `${locAtivas().length} contrato(s) · ${brl(locAtivas().reduce((s, l) => s + totalLoc(l), 0))}/mês` : 'Impressoras locadas e contratos'}</span></button>
-      <button data-go="#negocio" style="background:linear-gradient(135deg,#0B1F3A,#24406b)">Visão do negócio<span>${(S.pedidos || []).filter(p => p.status === 'novo').length ? `${(S.pedidos || []).filter(p => p.status === 'novo').length} pedido(s) novo(s) do site` : 'Indicadores, metas e estoque'}</span></button>
+      ${tec ? '' : `<button data-go="#negocio" style="background:linear-gradient(135deg,#0B1F3A,#24406b)">Visão do negócio<span>${(S.pedidos || []).filter(p => p.status === 'novo').length ? `${(S.pedidos || []).filter(p => p.status === 'novo').length} pedido(s) novo(s) do site` : 'Indicadores, metas e estoque'}</span></button>`}
     </div>
     <div class="kpis">
-      <div class="kpi"><span>Serviços no mês</span><b>${brl(somaR(conclMes))}</b><span>${conclMes.length} recibo(s)</span></div>
-      <div class="kpi"><span>Vendas no mês</span><b>${brl(somaR(vendMes))}</b><span>${vendMes.length} venda(s)</span></div>
+      ${tec ? '' : `<div class="kpi"><span>Serviços no mês</span><b>${brl(somaR(conclMes))}</b><span>${conclMes.length} recibo(s)</span></div>
+      <div class="kpi"><span>Vendas no mês</span><b>${brl(somaR(vendMes))}</b><span>${vendMes.length} venda(s)</span></div>`}
       <div class="kpi"><span>Aguardando aprovação</span><b>${aguard.length}</b></div>
       <div class="kpi"><span>Em manutenção</span><b>${manut.length}</b></div>
     </div>
@@ -1022,6 +1035,7 @@ telas.negocio = () => {
 };
 
 telas.ajustes = sub => {
+  if (ehTec()) return ajustesTec();
   const c = S.cfg;
   const campo = (k, rot, extra = '') => `<label class="f">${rot}<input name="${k}" value="${esc(c[k])}" ${extra}></label>`;
   main().innerHTML = `<h2>Ajustes</h2>
@@ -1036,7 +1050,10 @@ telas.ajustes = sub => {
   <form class="card" id="fs"><h3>Sistema geral (Planilha Google)</h3><p class="muted" style="margin-top:-6px">Liga o app à planilha no seu Google Drive: os dados vão para lá sozinhos e o celular e o tablet ficam iguais. Os pedidos do site também chegam por ela.</p>
     <div class="grid g2"><label class="f">Endereço do script (termina em /exec)<input name="url" inputmode="url" value="${esc(S.cfg.sync?.url || URL_PLANILHA)}" placeholder="https://script.google.com/macros/s/.../exec"></label><label class="f">Chave do app<input name="chave" value="${esc(S.cfg.sync?.chave)}" autocapitalize="characters"></label></div>
     <p class="muted">${syncOn() ? (S.cfg.sync.erro ? `<span style="color:var(--bad)">Último envio falhou: ${esc(S.cfg.sync.erro)}</span>` : `✓ Ligado. Último envio: ${S.cfg.sync.ultimo ? new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'ainda não'}.`) : 'Ainda não ligado.'}</p>
-    <div class="btns"><button class="btn" type="submit">Salvar e enviar agora</button>${syncOn() ? '<button class="btn sec" type="button" id="desligar">Desligar</button>' : ''}</div></form>
+    <div class="btns"><button class="btn" type="submit">Salvar e enviar agora</button>${syncOn() ? '<button class="btn sec" type="button" id="desligar">Desligar</button>' : ''}</div>
+    ${syncOn() ? `<h3 style="margin-top:18px">Ligar outro aparelho</h3><p class="muted" style="margin-top:-6px">Manda um link para o outro aparelho (por WhatsApp). Abrindo o link lá, ele já fica ligado com a mesma chave e mostra os mesmos dados. Mande só para você ou para o seu técnico.</p>
+    <div class="btns"><button class="btn sec" type="button" data-ligar="admin">Meu outro aparelho (administrador)</button><button class="btn sec" type="button" data-ligar="tecnico">Aparelho de técnico</button></div>` : ''}</form>
+  ${cartaoPerfis()}
   <form class="card" id="fg"><h3>Prazos de garantia</h3><p class="muted" style="margin-top:-6px">Já vêm pelo Código de Defesa do Consumidor: 90 dias para serviço, impressora (nova ou seminova) e peça, e 30 dias para tinta. Pode aumentar, mas não diminuir. Na impressora nova, a garantia do fabricante soma-se aos 90 dias.</p>
     <div class="grid g3">${[['servico', 'Manutenção / serviço'], ['nova', 'Impressora nova'], ['seminova', 'Impressora seminova'], ['peca', 'Peça'], ['tinta', 'Tinta'], ['outro', 'Outros itens']].map(([k, r]) => `<label class="f">${r} (dias)<input name="${k}" type="number" min="${GAR_MIN[k]}" inputmode="numeric" value="${esc((c.gar || GAR_PADRAO)[k])}"></label>`).join('')}</div>
     <label class="f" style="margin-top:12px">Garantia do fabricante (impressora nova)<input name="fabricante" value="${esc((c.gar || GAR_PADRAO).fabricante)}"></label>
@@ -1111,7 +1128,8 @@ telas.ajustes = sub => {
     if (t === null) return; if (t.trim().toUpperCase() !== 'ZERAR') return toast('Não apaguei nada. Precisa escrever ZERAR.');
     zerarLocal(agora()); await salvar(true); toast('Pronto. O app começou do zero: a próxima OS é a 0001.', 6000); ir('#inicio');
   };
-  if (sub === 'backup') setTimeout(() => $('#backup').scrollIntoView({ behavior: 'smooth' }), 50);
+  if (sub === 'backup' || sub === 'fs') setTimeout(() => $('#' + sub).scrollIntoView({ behavior: 'smooth' }), 50);
+  ligarPerfis();
 };
 
 const ICO = {
@@ -1211,6 +1229,7 @@ async function chamarScript(corpo) {
   const r = await fetch(S.cfg.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ chave: S.cfg.sync.chave, ...corpo }), redirect: 'follow' });
   const j = await r.json();
   if (!j.ok) throw new Error(j.erro === 'chave' ? 'Chave errada' : (j.erro || 'erro'));
+  if (j.versao && S.cfg.sync) S.cfg.sync.v = j.versao;
   return j.dados;
 }
 async function sincronizar(avisar) {
@@ -1234,6 +1253,7 @@ async function sincronizar(avisar) {
     const v = (location.hash.slice(1) || 'inicio').split('/')[0];
     if (['inicio', 'negocio', 'os', 'orcamentos', 'vendas', 'recibos', 'historico', 'locacoes', 'agenda'].includes(v) && !document.querySelector('#main input:focus')) render();
     if (avisar) toast('Dados enviados e atualizados.');
+    enviarArquivos();
     return true;
   } catch (e) {
     [...S.os, ...S.vendas, ...S.recibos, ...(S.mov || []), ...(S.locacoes || []), ...(S.visitas || [])].forEach(r => delete r._h);
@@ -1241,6 +1261,95 @@ async function sincronizar(avisar) {
     if (avisar) toast('Não consegui falar com a planilha: ' + S.cfg.sync.erro);
     return false;
   } finally { sincronizando = false; }
+}
+// Manda para o Drive as fotos e os PDFs de notas que ainda não foram (poucos por vez, para não travar).
+let enviandoArq = false;
+async function enviarArquivos() {
+  if (!nuvemOn() || !navigator.onLine || enviandoArq) return;
+  enviandoArq = true;
+  try {
+    if (!S.arqTodos) { // primeira vez: manda também o que já existia antes
+      (S.os || []).forEach(o => (o.fotos || []).forEach(f => filaArq('foto', f.id)));
+      (S.vendas || []).forEach(v => Object.values(v.testes || {}).forEach(t => (t.fotos || []).forEach(f => filaArq('foto', f.id))));
+      todasNotas().forEach(x => { if (x.n.arquivo) filaArq('nf', x.n.id); });
+      S.arqTodos = agora(); await salvar(true);
+    }
+    for (const x of (S.filaArq || []).slice(0, 10)) {
+      if (x.del) await chamarScript({ acao: 'arquivo_del', nome: nomeNuvem(x.k, x.id) });
+      else { const dados = await DB.get(x.k + ':' + x.id).catch(() => null); if (dados) await chamarScript({ acao: 'arquivo_put', nome: nomeNuvem(x.k, x.id), dados }); }
+      S.filaArq = (S.filaArq || []).filter(y => y !== x); await salvar(true);
+    }
+  } catch (e) { /* tenta de novo na próxima atualização */ } finally { enviandoArq = false; }
+  if ((S.filaArq || []).length && nuvemOn()) setTimeout(enviarArquivos, 5000);
+}
+// Com o app aberto, busca o que os outros aparelhos fizeram a cada 1 minuto.
+setInterval(() => { if (!document.hidden && syncOn() && navigator.onLine && !travado && !document.querySelector('#main input:focus, #main textarea:focus, #main select:focus, .foto-full')) sincronizar(); }, 60000);
+
+// ===== Perfis: administrador (vê tudo) e técnico (sem valores do mês, visão do negócio e notas) =====
+const ehTec = () => S.cfg.perfil === 'tecnico';
+const SO_ADM = ['negocio', 'notas', 'nota'];
+function marcarPerfil() { const s = $('header.top h1 small'); if (s) s.textContent = ehTec() ? 'App de Manutenção · Técnico' : 'App de Manutenção'; }
+// Link que liga outro aparelho à planilha (com a chave). perfil: 'admin' ou 'tecnico'
+const linkLigar = perfil => `${location.origin}${location.pathname}#ligar/${encodeURIComponent(btoa(JSON.stringify({ u: S.cfg.sync.url, c: S.cfg.sync.chave, p: perfil, a: S.cfg.admHash || '' })))}`;
+async function mandarLink(perfil) {
+  if (!syncOn()) return toast('Ligue primeiro este aparelho à planilha.');
+  if (perfil === 'tecnico' && !S.cfg.admHash) return toast('Crie antes a senha do administrador (logo abaixo).', 5000);
+  const url = linkLigar(perfil), txt = perfil === 'tecnico' ? 'Abra este link no aparelho do técnico para ligar o App de Manutenção:' : 'Abra este link no seu outro aparelho para ligar o App de Manutenção:';
+  if (navigator.share) { try { await navigator.share({ title: 'Ligar o App de Manutenção', text: txt, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast('Link copiado. Cole no WhatsApp e abra no outro aparelho.', 6000); } catch (e) { window.prompt('Copie o link:', url); }
+}
+telas.ligar = code => {
+  let d = null; try { d = JSON.parse(atob(code)); } catch (e) {}
+  history.replaceState(null, '', location.pathname + '#inicio');
+  if (!d || !/^https:\/\/script\.google\.com\/.+\/exec$/.test(d.u || '') || !d.c) { toast('Link inválido.'); return telas.inicio(); }
+  main().innerHTML = `<h2>Ligar este aparelho</h2><div class="card"><p style="margin-top:0">Este aparelho vai usar os mesmos dados dos outros (pela planilha), como <b>${d.p === 'tecnico' ? 'Técnico' : 'Administrador'}</b>.</p>
+    ${d.p === 'tecnico' ? '<p class="muted">No modo técnico não aparecem a Visão do negócio, as notas fiscais e os valores de serviços e vendas do mês.</p>' : ''}
+    ${S.os.length + S.vendas.length ? '<p class="muted">O que já está neste aparelho será juntado com o da planilha.</p>' : ''}
+    <div class="btns"><button class="btn big ok" data-a="sim">Ligar agora</button><button class="btn sec" data-a="nao">Cancelar</button></div></div>`;
+  main().onclick = async e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'nao') return ir('#inicio');
+    S.cfg.sync = { url: d.u, chave: d.c }; S.syncH = {}; S.cfg.perfil = d.p === 'tecnico' ? 'tecnico' : 'admin'; if (d.a) S.cfg.admHash = d.a;
+    await salvar(true); marcarPerfil(); toast('Ligando com a planilha…', 6000);
+    await sincronizar(true); ir('#inicio');
+  };
+};
+// Ajustes no modo técnico: só o básico e o botão para voltar a ser administrador
+function ajustesTec() {
+  main().innerHTML = `<h2>Ajustes</h2>${cartaoInstalar() || ''}
+    <div class="card"><h3>Modo técnico</h3><p class="muted" style="margin-top:-6px">Este aparelho não mostra a Visão do negócio, as notas fiscais e os valores de serviços e vendas do mês.</p>
+      <form id="fadm"><label class="f">Senha do administrador<input name="s" type="password" inputmode="numeric" autocomplete="current-password"></label><button class="btn" style="margin-top:12px;width:100%" type="submit">Entrar como administrador</button></form></div>
+    <div class="card"><h3>Planilha</h3><p class="muted" style="margin:0">${syncOn() ? (S.cfg.sync.erro ? `<span style="color:var(--bad)">Não consegui atualizar: ${esc(S.cfg.sync.erro)}</span>` : `✓ Ligado. Atualizado em ${S.cfg.sync.ultimo ? new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'ainda não'}.`) : 'Não ligado. Peça ao administrador o link para ligar.'}</p>
+      ${syncOn() ? '<button class="btn sec" style="margin-top:10px;width:100%" id="atu">Atualizar agora</button>' : ''}</div>`;
+  $('#fadm').onsubmit = async e => {
+    e.preventDefault();
+    if (await hashPin(e.target.s.value) !== S.cfg.admHash) { toast('Senha errada.'); e.target.s.value = ''; return; }
+    S.cfg.perfil = 'admin'; await salvar(true); marcarPerfil(); toast('Modo administrador.'); ir('#ajustes');
+  };
+  if ($('#atu')) $('#atu').onclick = async () => { await sincronizar(true); ajustesTec(); };
+}
+// Cartão de perfis nos Ajustes do administrador
+const cartaoPerfis = () => `<form class="card" id="fperf"><h3>Acesso de técnicos</h3><p class="muted" style="margin-top:-6px">No modo técnico, o aparelho mostra agenda, atendimentos, orçamentos, vendas e locações, mas não a Visão do negócio, as notas fiscais e os valores de serviços e vendas do mês. Para voltar a ver tudo, pede a senha do administrador.</p>
+  <div class="grid g2"><label class="f">${S.cfg.admHash ? 'Nova senha do administrador' : 'Senha do administrador'} (4 a 12 números)<input name="a1" type="password" inputmode="numeric" autocomplete="new-password"></label><label class="f">Repita a senha<input name="a2" type="password" inputmode="numeric" autocomplete="new-password"></label></div>
+  <p class="muted">${S.cfg.admHash ? '✓ Senha do administrador criada.' : 'Crie a senha antes de ligar um aparelho de técnico.'}</p>
+  <div class="btns"><button class="btn" type="submit">${S.cfg.admHash ? 'Trocar senha' : 'Criar senha'}</button>${S.cfg.admHash ? '<button class="btn sec" type="button" id="virarTec">Pôr ESTE aparelho no modo técnico</button>' : ''}</div></form>`;
+function ligarPerfis() {
+  const f = $('#fperf'); if (!f) return;
+  f.onsubmit = async e => {
+    e.preventDefault(); const a = f.a1.value.trim();
+    if (!/^\d{4,12}$/.test(a)) return toast('Use de 4 a 12 números.');
+    if (a !== f.a2.value.trim()) return toast('As duas senhas estão diferentes.');
+    S.cfg.admHash = await hashPin(a); await salvar(true); toast('Senha do administrador salva. Nos outros aparelhos, ligue de novo pelo link para levar a senha.', 6000); render();
+  };
+  if ($('#virarTec')) $('#virarTec').onclick = async () => { if (!confirm('Pôr este aparelho no modo técnico? Para voltar, vai pedir a senha do administrador.')) return; S.cfg.perfil = 'tecnico'; await salvar(true); marcarPerfil(); ir('#inicio'); };
+  $$('[data-ligar]').forEach(b => b.onclick = () => mandarLink(b.dataset.ligar));
+}
+// Aviso no Início sobre a ligação com a planilha
+function avisoSync() {
+  if (!syncOn()) return `<div class="warn"><b>Este aparelho não está ligado à planilha.</b> O que você faz aqui não aparece nos outros aparelhos, e o dos outros não aparece aqui. ${ehTec() ? 'Peça ao administrador o link para ligar.' : '<a href="#ajustes/fs">Ligar agora →</a>'}</div>`;
+  if (S.cfg.sync.erro) return `<div class="warn"><b>Não consegui atualizar com a planilha:</b> ${esc(S.cfg.sync.erro)}.${/chave/i.test(S.cfg.sync.erro) ? ' A chave deste aparelho está desatualizada.' : ''} ${ehTec() ? 'Peça ao administrador o link para ligar de novo.' : '<a href="#ajustes/fs">Ver em Ajustes →</a>'}</div>`;
+  if (!ehTec() && (S.cfg.sync.v || 0) < 2 && S.cfg.sync.ultimo) return `<div class="warn">Para as <b>fotos e os PDFs das notas</b> aparecerem nos outros aparelhos, atualize o código da planilha (uma vez só). <a href="atualizar-planilha.html" target="_blank" rel="noopener">Passo a passo →</a></div>`;
+  return '';
 }
 // ===== Começar do zero =====
 // Apaga OS, orçamentos, vendas, recibos, estoque, locações, agenda, pedidos, avaliações, metas e fotos deste aparelho.
@@ -1254,7 +1363,7 @@ function zerarLocal(marco) {
   const novo = PADRAO();
   S = Object.assign(novo, { cfg: S.cfg, backup: S.backup, zeradoEm: marco || agora() });
   if (S.cfg.sync) { S.cfg.sync.ultimo = ''; S.cfg.sync.erro = ''; }
-  fotos.forEach(id => FOTO.del(id).catch(() => {})); nfs.forEach(id => ARQNF.del(id).catch(() => {}));
+  fotos.forEach(id => FOTO.del(id, true).catch(() => {})); nfs.forEach(id => ARQNF.del(id, true).catch(() => {}));
   salvar(true); if (RAD.vid) pararRadar(); else barraRadar();
 }
 // Junta o que veio da planilha (outro aparelho) com o que está aqui. Vale o mais recente.
@@ -1608,8 +1717,7 @@ const cartaoVisitasOS = o => {
 // A nota fica guardada dentro da OS, da venda ou do contrato (assim vai junto para a planilha). O PDF da nota fica só no aparelho.
 const TIPOS_NF = ['NFS-e (serviço)', 'NF-e (produto)'];
 const URL_EMISSOR = 'https://www.nfse.gov.br/EmissorNacional';
-const apagaChave = async k => { const db = await DB.abrir(); return new Promise(ok => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = ok; tx.onerror = ok; }); };
-const ARQNF = { get: id => DB.get('nf:' + id), set: (id, d) => DB.set('nf:' + id, d), del: id => apagaChave('nf:' + id) };
+const ARQNF = { get: id => pegaArq('nf', id), set: async (id, d) => { await DB.set('nf:' + id, d); filaArq('nf', id); }, del: async (id, soAqui) => { await apagaChave('nf:' + id); if (!soAqui) filaArq('nf', id, true); } };
 const lerArquivo = file => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => erro(r.error); r.readAsDataURL(file); });
 const blobDe = async dataUrl => (await fetch(dataUrl)).blob();
 const donoNF = (tp, id) => tp === 'os' ? S.os.find(x => x.id === id) : tp === 'venda' ? S.vendas.find(x => x.id === id) : tp === 'locacao' ? (S.locacoes || []).find(x => x.id === id) : null;
@@ -1634,6 +1742,7 @@ const itemNota = ({ n, tp, d }) => { const e = enviadaNF(n), c = n.tomador || cl
   return `<a class="item" href="#nota/${n.id}"><div class="m"><b>${esc(tipoNFc(n))} nº ${esc(n.numero)} · ${esc(c.nome || '')}</b><span>${dBR(n.data)} · ${esc(refNF(tp, d))}${n.mes ? ' · ' + esc(nomeMes(n.mes)) : ''}</span>${n.status === 'cancelada' ? '<span class="tag t-recusada">Cancelada</span>' : e ? `<span class="tag t-concluida">Enviada ${dBR(e.q.slice(0, 10))}</span>` : '<span class="tag t-orcamento">Não enviada</span>'}</div><div class="r">${brl(n.valor)}</div></a>`; };
 // Cartão "Nota fiscal" na OS, na venda e no contrato
 const cartaoNF = (tp, d) => {
+  if (ehTec()) return '';
   const ns = d.notas || [], pj = ehPJ(cliNF(tp, d));
   return `<div class="card"><h3>Nota fiscal</h3>
     ${ns.length ? `<div class="list">${ns.map(n => itemNota({ n, tp, d })).join('')}</div>` : `<p class="muted" style="margin-top:-6px">${pj ? '<b>Cliente com CNPJ:</b> emita a nota no Emissor Nacional e registre aqui o número e o envio.' : 'Cliente pessoa física: o recibo basta. Se ele pedir nota, registre aqui.'}</p>`}
@@ -1694,7 +1803,7 @@ telas.nota = (a, b, c, d) => {
     const box = $('#arqNF'); if (!box) return;
     arq = await ARQNF.get(n.id).catch(() => null);
     box.innerHTML = arq ? `<div class="btns"><button class="btn wa" data-a="wa">${ICO.wa}Enviar por WhatsApp</button><button class="btn mail" data-a="email">${ICO.mail}Enviar por e-mail</button></div><button class="btn sec" style="margin-top:10px;width:100%" data-a="ver">${ICO.doc}Ver a nota</button>`
-      : `<p class="muted" style="margin:0">${n.arquivo ? 'O PDF desta nota foi anexado em outro aparelho.' : 'Anexe o PDF da nota (baixado do Emissor Nacional) para enviar pelo app.'} <a href="#nota/${n.id}/editar">Anexar PDF →</a></p>`;
+      : `<p class="muted" style="margin:0">${n.arquivo ? 'Não consegui baixar o PDF desta nota agora (ele foi anexado em outro aparelho). Tente com internet.' : 'Anexe o PDF da nota (baixado do Emissor Nacional) para enviar pelo app.'} <a href="#nota/${n.id}/editar">Anexar PDF →</a></p>`;
   })();
   main().onclick = async ev => {
     const bt = ev.target.closest('[data-a],[data-go]'); if (!bt) return; if (bt.dataset.go) return ir(bt.dataset.go);
@@ -1935,7 +2044,9 @@ async function acaoRelatorio(a, mes) {
 // ===== Navegação =====
 function render() {
   const [v, a, b] = (location.hash.slice(1) || 'inicio').split('/').map(decodeURIComponent);
-  main().onclick = null; window.scrollTo(0, 0);
+  main().onclick = null; window.scrollTo(0, 0); marcarPerfil();
+  if (v === 'ligar' && a) return telas.ligar(a);
+  if (ehTec() && SO_ADM.includes(v)) { toast('Só o administrador vê esta tela.'); history.replaceState(null, '', location.pathname + '#inicio'); return telas.inicio(); }
   const navSel = { os: 'os', atendimento: b === 'orcamento' ? 'orcamentos' : 'os', orcamentos: 'orcamentos', vendas: 'vendas', venda: 'vendas', recibos: 'recibos', recibo: 'recibos', 'recibo-novo': 'recibos', historico: 'historico', cliente: 'historico', negocio: 'inicio', notas: 'inicio', nota: 'inicio', teste: 'vendas', locacoes: 'inicio', locacao: 'inicio', contrato: 'inicio', agenda: 'inicio', visita: 'inicio' }[v] || (v === 'inicio' ? 'inicio' : '');
   $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.n === navSel));
   if (v === 'os' && a) return telas.os_det(a);

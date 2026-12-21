@@ -1542,15 +1542,24 @@ function ligarRadar(v) {
   if (!('geolocation' in navigator)) { toast('Este aparelho não informa a localização.'); return false; }
   pararRadar();
   RAD.vid = v.id; RAD.pos = null; RAD.ult = 0; RAD.ok = 0; RAD.erro = ''; RAD.env = null;
-  RAD.watch = navigator.geolocation.watchPosition(p => { RAD.pos = p.coords; mandarPos(); }, err => {
+  RAD.watch = navigator.geolocation.watchPosition(p => { RAD.pos = p.coords; RAD.posT = p.timestamp; if (RAD.erro && /permissão/.test(RAD.erro)) RAD.erro = ''; mandarPos(); }, err => {
     RAD.erro = err.code === 1 ? 'Sem permissão de localização. Libere a localização para este app nas configurações do navegador.' : 'Procurando o GPS…'; barraRadar();
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
   RAD.timer = setInterval(() => mandarPos(), 15000);
-  manterTela();
+  manterTela(); posRapida();
   // Avisa o mapa do cliente na hora que sai (mesmo antes do GPS pegar)
   publicarPos(v, {}).then(() => { RAD.ok = RAD.ok || Date.now(); barraRadar(); }).catch(e => { RAD.erro = 'Não consegui avisar o mapa do cliente: ' + (e.message || e) + '. Confira a internet.'; barraRadar(); });
   barraRadar();
   return true;
+}
+// Pega uma posição na hora (rede/Wi-Fi primeiro, depois GPS), sem esperar o GPS "esquentar".
+// Também acorda a localização quando o app volta da tela do WhatsApp.
+function posRapida() {
+  if (!RAD.vid || !('geolocation' in navigator)) return;
+  const ok = p => { if (!RAD.vid) return; if (!RAD.pos || (p.coords.accuracy || 9e9) <= (RAD.pos.accuracy || 9e9) * 1.5 || p.timestamp - (RAD.posT || 0) > 20000) { RAD.pos = p.coords; RAD.posT = p.timestamp; } mandarPos(); };
+  const erro = err => { if (err.code === 1) { RAD.erro = 'Sem permissão de localização. Libere a localização para este app nas configurações do navegador.'; barraRadar(); } };
+  navigator.geolocation.getCurrentPosition(ok, erro, { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 });
+  navigator.geolocation.getCurrentPosition(ok, erro, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 function pararRadar() {
   if (RAD.watch !== null) navigator.geolocation.clearWatch(RAD.watch);
@@ -1558,7 +1567,7 @@ function pararRadar() {
   if (RAD.wake) { RAD.wake.release().catch(() => {}); RAD.wake = null; }
   RAD.vid = null; barraRadar();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && RAD.vid) { manterTela(); mandarPos(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && RAD.vid) { manterTela(); RAD.ult = 0; posRapida(); mandarPos(); } });
 function barraRadar() {
   let el = $('#radarBar');
   const v = RAD.vid && visitas().find(x => x.id === RAD.vid);

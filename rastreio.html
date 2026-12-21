@@ -115,6 +115,7 @@ header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
       $('#tit').textContent = j.chegou ? 'O técnico chegou!' : `${j.tec || 'Técnico'} a caminho`;
       $('#sub').textContent = [j.tipo, j.hora ? 'combinado às ' + j.hora : ''].filter(Boolean).join(' · ') || 'Acompanhe a chegada em tempo real';
       if (j.chegou) { $('#st').textContent = 'Chegou ao local 👋'; $('#pulso').className = 'pulso'; $('#info').textContent = 'O técnico já está aí. Bom atendimento!'; clearInterval(timer); }
+      else if (!j.pos && d.haSeg > 120) { $('#st').textContent = 'O técnico saiu, mas o GPS dele ainda não chegou'; $('#pulso').className = 'pulso off'; $('#info').textContent = 'O celular do técnico ainda não mandou a localização. Esta página continua tentando sozinha. Se preferir, peça a localização pelo WhatsApp.'; }
       else if (!j.pos) { $('#st').textContent = 'O técnico saiu! Pegando o GPS…'; $('#pulso').className = 'pulso'; $('#info').textContent = 'Em instantes ele aparece no mapa.'; }
       else {
         const parado = j.pos.haSeg > 150;

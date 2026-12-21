@@ -1419,7 +1419,10 @@ function mesclar(d) {
   S.locacoes = junta(S.locacoes || [], d.Locacoes).map(l => { const loc0 = l.contrato && !l.contrato.assinatura && (S.locacoes || []).find(x => x.id === l.id && x.contrato?.assinatura); return loc0 ? { ...l, contrato: { ...l.contrato, assinatura: loc0.contrato.assinatura } } : l; });
   S.seq.locacao = Math.max(0, ...S.locacoes.map(l => Number(l.num) || 0));
   S.visitas = junta(S.visitas || [], d.Visitas); barraRadar();
-  S.os = junta(S.os, d.OS); S.vendas = junta(S.vendas, d.Vendas); S.recibos = junta(S.recibos, d.Recibos);
+  S.os = junta(S.os, d.OS);
+  const vendasAntes = S.vendas.map(v => v.id); S.vendas = junta(S.vendas, d.Vendas);
+  // Venda que saiu daqui: avisa a planilha para tirar também a saída de estoque dela
+  vendasAntes.filter(id => !S.vendas.some(v => v.id === id)).forEach(id => (S.apagados = S.apagados || []).push({ tipo: 'venda', id, quando: agora() })); S.recibos = junta(S.recibos, d.Recibos);
   S.mov = junta(S.mov || [], d.Estoque_Mov && d.Estoque_Mov.filter(m => !String(m.id).startsWith('venda:') && !antesDoZero(m)).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
   S.pedidos = (d.Pedidos_Site || []).filter(p => !antesDoZero(p)).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
   if (d.Avaliacoes) { const rem = d.Avaliacoes.filter(a => !antesDoZero(a)).map(a => ({ ...a, nota: Number(a.nota) || 0 })), ids = new Set(rem.map(a => a.id)); S.avaliacoes = [...rem, ...(S.avaliacoes || []).filter(a => a._env && !ids.has(a.id))]; }

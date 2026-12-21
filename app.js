@@ -75,26 +75,44 @@ function verFoto(src) {
   el.onclick = () => el.remove(); document.body.appendChild(el);
 }
 
-// ===== Garantia (Código de Defesa do Consumidor) =====
-// Art. 26: 90 dias para serviços e produtos duráveis (impressora, peça), 30 dias para não duráveis (tinta).
-// Art. 50: a garantia do fabricante soma-se à legal. Produto seminovo também tem os 90 dias legais.
-const GAR_PADRAO = { servico: 90, nova: 90, seminova: 90, peca: 90, tinta: 30, outro: 90, fabricante: '12 meses do fabricante (conforme o certificado da marca)' };
-const GAR_MIN = { servico: 90, nova: 90, seminova: 90, peca: 90, tinta: 30, outro: 30 };
+// ===== Garantia =====
+// Regra da empresa: na manutenção, garantia de 90 dias SOMENTE nas peças trocadas. Serviço geral (limpeza, desentupimento,
+// reset, ajustes, mão de obra) não tem garantia. Nas vendas: 90 dias para impressora e peça, 30 dias para tinta.
+// Art. 50 do CDC: a garantia do fabricante soma-se. Produto seminovo também tem os 90 dias.
+const GAR_PADRAO = { servico: 0, nova: 90, seminova: 90, peca: 90, tinta: 30, outro: 90, fabricante: '12 meses do fabricante (conforme o certificado da marca)' };
+const GAR_MIN = { servico: 0, nova: 90, seminova: 90, peca: 90, tinta: 30, outro: 30 };
+// Serviços da lista que são troca de peça (Troca da cabeça, Troca de peça mecânica, Reparo ou troca eletrônica)
+const S4_PECA = [3, 4, 5];
+const pecasTrocadas = o => {
+  const l = [];
+  if (o.pecasDesc) l.push(o.pecasDesc);
+  else {
+    (o.s4 || []).filter(s => S4_PECA.includes(s.i)).forEach(s => l.push(P.CK.s4[s.i][1].replace(/ \(.*\)$/, '')));
+    (o.outros || []).filter(x => /troca|substitu/i.test((x.servico || '') + ' ' + (x.causa || ''))).forEach(x => l.push(x.servico || x.causa));
+    if (!l.length && Number(o.pecas) > 0) l.push('Peças');
+  }
+  return l.join('; ');
+};
 const somaDias = (iso, d) => { const [y, m, dd] = iso.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1, dd + Number(d || 0))); return x.toISOString().slice(0, 10); };
 function garantiasPara(tipo, ori, gar) {
   gar = Object.assign({}, GAR_PADRAO, gar || {});
-  if (tipo !== 'venda') return [{ desc: 'Serviço realizado e peças trocadas', dias: gar.servico }];
+  if (tipo !== 'venda') {
+    const pc = pecasTrocadas(ori), l = [];
+    if (pc) l.push({ desc: 'Peças trocadas: ' + pc, dias: gar.peca, k: 'peca' });
+    l.push({ desc: 'Serviço de manutenção geral (mão de obra, limpeza, desentupimento, reset, ajustes)', dias: 0, k: 'servico', extra: 'Sem garantia' });
+    return l;
+  }
   const chave = { 'Impressora nova': 'nova', 'Impressora seminova': 'seminova', 'Tinta': 'tinta', 'Peça': 'peca', 'Serviço': 'servico' };
   return ori.itens.map(i => { const k = chave[i.cat] || 'outro'; return { desc: `${i.cat}: ${i.desc || i.cat}`, dias: gar[k], k, extra: k === 'nova' ? 'Mais a garantia do fabricante: ' + gar.fabricante : '' }; });
 }
-const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce((m, g) => g.ate > m ? g.ate : m, '') : '';
+const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce((m, g) => g.dias > 0 && (g.ate || '') > m ? g.ate : m, '') : '';
 const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
 const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
 
 const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], locacoes: [], visitas: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0, locacao: 0 }, backup: null, zeradoEm: '' });
 let S = PADRAO();
 async function carregar() {
-  try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}); }
+  try { const d = await DB.get('dados'); if (d) S = Object.assign(PADRAO(), d, { cfg: Object.assign(PADRAO().cfg, d.cfg || {}) }); S.cfg.gar = Object.assign({}, GAR_PADRAO, S.cfg.gar || {}, { servico: 0 }); }
   catch (e) { try { const d = JSON.parse(localStorage.getItem('bie-gestao') || 'null'); if (d) S = Object.assign(PADRAO(), d); } catch (e2) {} }
 }
 async function salvar(semSync) {
@@ -111,7 +129,9 @@ const ir = h => { if (location.hash === h) render(); else location.hash = h; };
 const tag = st => `<span class="tag t-${st}">${esc(ST[st] || st)}</span>`;
 const equipTxt = e => P.equipTxt(e) || 'Impressora';
 let LOGO = null;
+const dataUrlDe = async u => { const b = await (await fetch(u)).blob(); return new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); }); };
 async function carregarLogo() {
+  try { P.TEC.sig = await dataUrlDe('assinatura-tecnico.png'); P.TEC.rub = await dataUrlDe('rubrica-tecnico.png'); } catch (e) {}
   try { const b = await (await fetch('logo-doc.png')).blob(); LOGO = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); }); } catch (e) { LOGO = null; }
 }
 function abrirArquivo(blob, nome, baixar) {
@@ -246,7 +266,7 @@ telas.inicio = () => {
   const somaR = arr => arr.reduce((s, r) => s + (Number(r.total) || 0), 0);
   const aguard = S.os.filter(o => o.status === 'orcamento'), manut = S.os.filter(o => o.status === 'aprovada'), abertas = S.os.filter(o => o.status === 'aberta');
   const avisos = [];
-  if (!S.cfg.assinatura) avisos.push('Falta a <b>assinatura da empresa</b>, que entra no orçamento, na OS e no recibo.');
+  if (!S.cfg.assinatura && S.cfg.assTec === false) avisos.push('Falta a <b>assinatura da empresa</b>, que entra no orçamento, na OS e no recibo.');
   if (!S.cfg.pinHash) avisos.push('Coloque uma <b>senha</b> no app para só você abrir.');
   if (!S.cfg.cnpj) avisos.push('O <b>CNPJ</b> ainda está em branco. Quando abrir a empresa, é só preencher em Ajustes.');
   const tec = ehTec();
@@ -356,7 +376,8 @@ telas.atendimento = (id, modo) => {
       ${CK.s4.map(([causa, serv, faixa], i) => `<div class="svc"><input type="checkbox" name="s4" value="${i}" ${i in sel4 ? 'checked' : ''} aria-label="${esc(causa)}"><div class="t"><b>${esc(causa)}</b><span>${esc(serv)}${faixa ? ' · ' + esc(faixa) : ''}</span></div><input class="v money" name="v4_${i}" inputmode="decimal" placeholder="R$" value="${esc(mIn(sel4[i]))}"></div>`).join('')}
       <div id="outros">${(o.outros || []).map(outroRow).join('')}</div>
       <button type="button" class="btn sec" id="addOutro" style="margin-top:10px">+ Outro serviço</button>
-      <div class="g2m" style="margin-top:12px"><label class="f">Peças (R$)<input name="pecas" class="money" inputmode="decimal" value="${esc(mIn(o.pecas))}"></label></div>
+      <div class="g2m" style="margin-top:12px"><label class="f">Peças (R$)<input name="pecas" class="money" inputmode="decimal" value="${esc(mIn(o.pecas))}"></label><label class="f">Quais peças foram trocadas<input name="pecasDesc" placeholder="Ex.: eixo dos roletes de papel" value="${esc(o.pecasDesc)}"></label></div>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">Garantia de 90 dias só nas peças trocadas. Serviço geral não tem garantia.</p>
     </div>
     <div class="card">${sec(5, 'Atendimento e observações')}
       <div class="chk"><label><input type="checkbox" name="teste" ${o.teste ? 'checked' : ''}><span>Teste de impressão final OK</span></label><label><input type="checkbox" name="devolvida" ${o.devolvida ? 'checked' : ''}><span>Peça substituída devolvida ao cliente</span></label></div>
@@ -378,7 +399,7 @@ telas.atendimento = (id, modo) => {
       cliente: lerCliente(f), equip: lerEquip(f), defeito: fd.get('defeito').trim(),
       s1: fd.getAll('s1').map(Number), s2: fd.getAll('s2').map(Number), s3: fd.getAll('s3').map(Number), contador: fd.get('contador').trim(), nozzle: fd.get('nozzle').trim(),
       s4, outros: oc.map((c, i) => ({ causa: c.trim(), servico: os_[i].trim(), valor: money(ov[i]) })).filter(x => x.causa || x.servico || x.valor),
-      pecas: money(fd.get('pecas')), teste: fd.has('teste'), devolvida: fd.has('devolvida'), obs: fd.get('obs').trim()
+      pecas: money(fd.get('pecas')), pecasDesc: String(fd.get('pecasDesc') || '').trim(), teste: fd.has('teste'), devolvida: fd.has('devolvida'), obs: fd.get('obs').trim()
     };
   };
   const calc = () => { const d = ler(); $('#tot').textContent = brl(P.totalOS(d)); $('#deslBox').style.display = d.modo === 'visita' ? '' : 'none'; };
@@ -399,6 +420,7 @@ telas.atendimento = (id, modo) => {
   };
 };
 
+const msgCk = (o, cfg) => `Olá, ${primeiro(o.cliente.nome)}! Segue o checklist da sua impressora ${equipTxt(o.equip)} (OS nº ${num(o.num)}) da ${cfg.nome || 'Bulk Ink Express'}, com tudo o que foi verificado, o diagnóstico e o serviço indicado.\n\nQualquer dúvida, é só responder aqui.`;
 const msgOrc = (o, cfg) => `Olá, ${primeiro(o.cliente.nome)}! Segue o orçamento nº ${num(o.num)} da ${cfg.nome || 'Bulk Ink Express'} para a sua impressora ${equipTxt(o.equip)}.${P.totalOS(o) ? ` Valor total: ${brl(P.totalOS(o))}.` : ''}\n\nPara aprovar, é só responder *APROVADO* aqui. Validade: ${cfg.validade || 7} dias.`;
 const nomeArq = (tipo, n, nome) => `${tipo}-${num(n)}-${slug(nome) || 'cliente'}.pdf`;
 
@@ -418,6 +440,8 @@ telas.os_det = id => {
     ${['aprovada', 'concluida'].includes(o.status) ? cartaoPedirAval(o, `OS nº ${num(o.num)}`) : ''}
     ${['aprovada', 'concluida'].includes(o.status) ? cartaoNF('os', o) : ''}
     ${cartaoVisitasOS(o)}
+    <div class="card"><h3>Checklist do atendimento</h3><p class="muted" style="margin-top:-6px">Mande para o cliente o que foi verificado na impressora, com o diagnóstico e o serviço indicado.${o.ckEnviado ? ` Último envio: ${new Date(o.ckEnviado).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.` : ''}</p>
+      <div class="btns"><button class="btn wa" data-a="ck-wa">${ICO.wa}Enviar checklist por WhatsApp</button><button class="btn mail" data-a="ck-mail">${ICO.mail}Enviar por e-mail</button></div></div>
     <div class="card"><h3>Documentos em PDF</h3><div class="btns">
       <button class="btn sec" data-a="pdf-os">${ICO.doc}OS (uso interno)</button><button class="btn sec" data-a="pdf-ck">${ICO.doc}Checklist</button><button class="btn sec" data-a="pdf-orc">${ICO.doc}Orçamento</button>${rec ? `<button class="btn sec" data-go="#recibo/${rec.id}">${ICO.doc}Recibo</button>` : ''}
     </div></div>
@@ -445,6 +469,8 @@ telas.os_det = id => {
     'pdf-os': () => abrirArquivo(P.ordemServico(o, S.cfg, LOGO), nomeArq('OS', o.num, c.nome)),
     'pdf-ck': () => abrirArquivo(P.checklist(o, S.cfg, LOGO), nomeArq('Checklist', o.num, c.nome)),
     'pdf-orc': () => abrirArquivo(pdfOrc(), nomeArq('Orcamento', o.num, c.nome)),
+    'ck-wa': async () => { if (await enviar('wa', P.checklist(o, S.cfg, LOGO), nomeArq('Checklist', o.num, c.nome), c, msgCk(o, S.cfg))) reg('Checklist enviado ao cliente por WhatsApp', { ckEnviado: agora() }); },
+    'ck-mail': async () => { if (await enviar('email', P.checklist(o, S.cfg, LOGO), nomeArq('Checklist', o.num, c.nome), c, msgCk(o, S.cfg))) reg('Checklist enviado ao cliente por e-mail', { ckEnviado: agora() }); },
     'orc-wa': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('wa', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por WhatsApp', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
     'orc-mail': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('email', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por e-mail', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
     'pedir-aval': () => pedirAval(o, `OS nº ${num(o.num)}`),
@@ -557,7 +583,7 @@ telas.recibo_novo = (tipo, id) => {
   } else {
     itens = P.servicos(ori).map(s => ({ desc: s.servico, qtd: 1, valor: s.valor }));
     if (ori.modo === 'visita' && ori.deslocamento) itens.push({ desc: 'Deslocamento (visita no local)', qtd: 1, valor: ori.deslocamento });
-    if (ori.pecas) itens.push({ desc: 'Peças', qtd: 1, valor: ori.pecas });
+    if (ori.pecas) itens.push({ desc: ori.pecasDesc ? 'Peças: ' + ori.pecasDesc : 'Peças', qtd: 1, valor: ori.pecas });
     total = P.totalOS(ori); ref = `OS nº ${num(ori.num)}`; equip = ori.equip || {};
   }
   const c = ori.cliente || {}, gars = garantiasPara(tipo, ori, S.cfg.gar);
@@ -571,8 +597,8 @@ telas.recibo_novo = (tipo, id) => {
       </div>
       <label class="f" style="margin-top:12px">Observação no recibo (opcional)<input name="descricao" placeholder="Ex.: Pago 50% de entrada"></label>
     </div>
-    <div class="card"><h3>Garantia</h3><p class="muted" style="margin-top:-6px">Prazos pelo Código de Defesa do Consumidor, contados a partir de hoje. Pode aumentar, mas não dá pra ficar abaixo do mínimo da lei.</p>
-      ${gars.map((g, i) => `<div class="svc" style="grid-template-columns:1fr 120px"><div class="t"><b>${esc(g.desc)}</b><span>${g.extra ? esc(g.extra) + ' · ' : ''}mínimo legal: ${GAR_MIN[g.k || 'servico']} dias</span></div><label class="f" style="margin:0">Dias<input name="gd_${i}" type="number" min="${GAR_MIN[g.k || 'servico']}" inputmode="numeric" value="${g.dias}"></label></div>`).join('')}
+    <div class="card"><h3>Garantia</h3><p class="muted" style="margin-top:-6px">${tipo === 'venda' ? 'Prazos contados a partir de hoje. Pode aumentar, mas não diminuir.' : 'Garantia de 90 dias só nas peças trocadas. Serviço de manutenção geral não tem garantia. Se trocou alguma peça, escreva qual em "Editar OS" > "Quais peças foram trocadas".'}</p>
+      ${gars.map((g, i) => g.k === 'servico' && tipo !== 'venda' ? `<div class="svc" style="grid-template-columns:1fr 120px"><div class="t"><b>${esc(g.desc)}</b></div><b style="text-align:right;color:var(--mut)">Sem garantia</b><input type="hidden" name="gd_${i}" value="0"></div>` : `<div class="svc" style="grid-template-columns:1fr 120px"><div class="t"><b>${esc(g.desc)}</b><span>${g.extra ? esc(g.extra) + ' · ' : ''}mínimo: ${GAR_MIN[g.k || 'servico']} dias</span></div><label class="f" style="margin:0">Dias<input name="gd_${i}" type="number" min="${GAR_MIN[g.k || 'servico']}" inputmode="numeric" value="${g.dias}"></label></div>`).join('')}
     </div>
     <div class="card"><h3>Assinatura do cliente</h3>
       <div class="tog" style="margin-bottom:12px"><label><input type="radio" name="pres" value="sim" checked>Cliente está aqui: assinar agora</label><label><input type="radio" name="pres" value="nao">Sem assinatura (atendimento à distância)</label></div>
@@ -589,7 +615,7 @@ telas.recibo_novo = (tipo, id) => {
     const sim = f.pres.value === 'sim';
     if (sim && pad.vazio()) { toast('Falta a assinatura do cliente.'); return; }
     const hojeIso = hoje();
-    const garantias = gars.map((g, i) => { const min = GAR_MIN[g.k || 'servico']; const dias = Math.max(min, parseInt(f['gd_' + i].value) || g.dias); return { desc: g.desc, dias, extra: g.extra || '', ate: somaDias(hojeIso, dias) }; });
+    const garantias = gars.map((g, i) => { const min = GAR_MIN[g.k || 'servico']; const dias = g.k === 'servico' && tipo !== 'venda' ? 0 : Math.max(min, parseInt(f['gd_' + i].value) || g.dias); return { desc: g.desc, dias, extra: g.extra || '', ate: dias > 0 ? somaDias(hojeIso, dias) : '' }; });
     S.seq.recibo++;
     const r = { id: uid(), num: S.seq.recibo, data: hoje(), criado: agora(), tipo: tipo === 'venda' ? 'venda' : 'servico', refId: ori.id, ref, cliente: { ...c }, equip: { ...equip }, itens,
       total: money(f.total.value) || 0, pagamento: f.pagamento.value, garantias, descricao: f.descricao.value.trim(),
@@ -785,7 +811,7 @@ telas.recibo_det = (id, novo) => {
     <button class="btn sec" data-a="ver" style="width:100%;margin-bottom:14px">${ICO.doc}Ver o PDF</button>
     <div class="card"><h3>${esc(c.nome)}</h3>
       <div class="row"><span>Referente a</span><span>${esc(r.ref)}</span></div><div class="row"><span>Data</span><span>${dBR(r.data)}</span></div>
-      <div class="row"><span>Pagamento</span><span>${esc(r.pagamento)}</span></div>${(r.garantias || []).map(g => `<div class="row"><span>Garantia · ${esc(g.desc)}</span><span>${g.dias} dias, até ${dBR(g.ate)}</span></div>`).join('')}${r.garantia ? `<div class="row"><span>Garantia</span><span>${esc(r.garantia)}</span></div>` : ''}<div style="margin-top:8px">${garTag(r)}</div>
+      <div class="row"><span>Pagamento</span><span>${esc(r.pagamento)}</span></div>${(r.garantias || []).map(g => `<div class="row"><span>Garantia · ${esc(g.desc)}</span><span>${g.dias > 0 ? `${g.dias} dias, até ${dBR(g.ate)}` : 'Sem garantia'}</span></div>`).join('')}${r.garantia ? `<div class="row"><span>Garantia</span><span>${esc(r.garantia)}</span></div>` : ''}<div style="margin-top:8px">${garTag(r)}</div>
       <div class="tot" style="margin-top:10px"><span>Valor</span><span>${brl(r.total)}</span></div>
       ${r.assinatura ? `<p class="muted">Assinatura do cliente:</p><img class="sig-prev" src="${r.assinatura}" alt="Assinatura do cliente">` : '<p class="muted">Sem assinatura do cliente.</p>'}
     </div>
@@ -1043,10 +1069,12 @@ telas.ajustes = sub => {
   <form id="fc" class="card"><h3>Dados da empresa</h3><p class="muted" style="margin-top:-6px">Saem no topo e nas assinaturas de todos os PDFs. Campo vazio não aparece.</p>
     <div class="grid g2">${campo('nome', 'Nome da empresa')}${campo('cnpj', 'CNPJ', 'inputmode="numeric" placeholder="00.000.000/0000-00 (quando sair)"')}${campo('responsavel', 'Técnico responsável', 'placeholder="Seu nome"')}${campo('tel', 'WhatsApp da empresa', 'type="tel"')}${campo('email', 'E-mail da empresa', 'type="email"')}${campo('endereco', 'Endereço da loja', 'placeholder="Rua, número, bairro (quando tiver)"')}${campo('cidade', 'Cidade')}${campo('googleAval', 'Link para avaliar no Google (opcional)', 'inputmode="url" placeholder="https://g.page/r/.../review"')}${campo('painelUrl', 'Link do painel externo: Looker Studio ou Power BI (opcional)', 'inputmode="url" placeholder="https://lookerstudio.google.com/..."')}${campo('pix', 'Chave Pix (sai no orçamento)')}${campo('validade', 'Validade do orçamento (dias)', 'type="number" min="1"')}</div>
     <button class="btn" style="margin-top:14px" type="submit">Salvar dados</button></form>
-  <div class="card"><h3>Assinatura da empresa</h3><p class="muted" style="margin-top:-6px">Faça uma vez. Ela entra sozinha no orçamento, na OS, no checklist e no recibo.</p>
-    ${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
+  <div class="card"><h3>Assinatura do técnico</h3><p class="muted" style="margin-top:-6px">Entra sozinha no orçamento, na OS, no checklist, no recibo e nos contratos. A rubrica vai no canto de cada página.</p>
+    <div class="tog" style="margin-bottom:10px"><label><input type="radio" name="assTec" value="pronta" ${c.assTec !== false ? 'checked' : ''}>Assinatura pronta (${esc(P.TEC_NOME)})</label><label><input type="radio" name="assTec" value="mao" ${c.assTec === false ? 'checked' : ''}>Assinada à mão aqui</label></div>
+    <div id="assPronta" ${c.assTec === false ? 'hidden' : ''}><p style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 8px"><img class="sig-prev" src="assinatura-tecnico.png" alt="Assinatura do técnico" style="max-width:100%"></p><p style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;margin:0"><img src="rubrica-tecnico.png" alt="Rubrica" style="height:54px"> <small class="muted">rubrica</small></p></div>
+    <div id="assMao" ${c.assTec === false ? '' : 'hidden'}>${c.assinatura ? `<p><img class="sig-prev" src="${c.assinatura}" alt="Assinatura salva"></p>` : ''}
     ${padHTML('padE', c.assinatura ? 'Assine de novo para trocar' : 'Assine aqui com o dedo ou a caneta')}
-    <div class="btns" style="margin-top:10px"><button class="btn sec" id="limparE">Limpar</button><button class="btn" id="salvarE">Salvar assinatura</button></div></div>
+    <div class="btns" style="margin-top:10px"><button class="btn sec" id="limparE">Limpar</button><button class="btn" id="salvarE">Salvar assinatura</button></div></div></div>
   <form class="card" id="fs"><h3>Sistema geral (Planilha Google)</h3><p class="muted" style="margin-top:-6px">Liga o app à planilha no seu Google Drive: os dados vão para lá sozinhos e o celular e o tablet ficam iguais. Os pedidos do site também chegam por ela.</p>
     <div class="grid g2"><label class="f">Endereço do script (termina em /exec)<input name="url" inputmode="url" value="${esc(S.cfg.sync?.url || URL_PLANILHA)}" placeholder="https://script.google.com/macros/s/.../exec"></label><label class="f">Chave do app<input name="chave" value="${esc(S.cfg.sync?.chave)}" autocapitalize="characters"></label></div>
     <p class="muted">${syncOn() ? (S.cfg.sync.erro ? `<span style="color:var(--bad)">Último envio falhou: ${esc(S.cfg.sync.erro)}</span>` : `✓ Ligado. Último envio: ${S.cfg.sync.ultimo ? new Date(S.cfg.sync.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'ainda não'}.`) : 'Ainda não ligado.'}</p>
@@ -1054,8 +1082,8 @@ telas.ajustes = sub => {
     ${syncOn() ? `<h3 style="margin-top:18px">Ligar outro aparelho</h3><p class="muted" style="margin-top:-6px">Manda um link para o outro aparelho (por WhatsApp). Abrindo o link lá, ele já fica ligado com a mesma chave e mostra os mesmos dados. Mande só para você ou para o seu técnico.</p>
     <div class="btns"><button class="btn sec" type="button" data-ligar="admin">Meu outro aparelho (administrador)</button><button class="btn sec" type="button" data-ligar="tecnico">Aparelho de técnico</button></div>` : ''}</form>
   ${cartaoPerfis()}
-  <form class="card" id="fg"><h3>Prazos de garantia</h3><p class="muted" style="margin-top:-6px">Já vêm pelo Código de Defesa do Consumidor: 90 dias para serviço, impressora (nova ou seminova) e peça, e 30 dias para tinta. Pode aumentar, mas não diminuir. Na impressora nova, a garantia do fabricante soma-se aos 90 dias.</p>
-    <div class="grid g3">${[['servico', 'Manutenção / serviço'], ['nova', 'Impressora nova'], ['seminova', 'Impressora seminova'], ['peca', 'Peça'], ['tinta', 'Tinta'], ['outro', 'Outros itens']].map(([k, r]) => `<label class="f">${r} (dias)<input name="${k}" type="number" min="${GAR_MIN[k]}" inputmode="numeric" value="${esc((c.gar || GAR_PADRAO)[k])}"></label>`).join('')}</div>
+  <form class="card" id="fg"><h3>Prazos de garantia</h3><p class="muted" style="margin-top:-6px">Na manutenção, a garantia é só das <b>peças trocadas</b> (prazo de "Peça"). Serviço de manutenção geral não tem garantia. Nas vendas: 90 dias para impressora (nova ou seminova) e peça, e 30 dias para tinta. Na impressora nova, a garantia do fabricante soma-se aos 90 dias.</p>
+    <div class="grid g3">${[['nova', 'Impressora nova'], ['seminova', 'Impressora seminova'], ['peca', 'Peça'], ['tinta', 'Tinta'], ['outro', 'Outros itens']].map(([k, r]) => `<label class="f">${r} (dias)<input name="${k}" type="number" min="${GAR_MIN[k]}" inputmode="numeric" value="${esc((c.gar || GAR_PADRAO)[k])}"></label>`).join('')}</div>
     <label class="f" style="margin-top:12px">Garantia do fabricante (impressora nova)<input name="fabricante" value="${esc((c.gar || GAR_PADRAO).fabricante)}"></label>
     <button class="btn" style="margin-top:14px" type="submit">Salvar prazos</button></form>
   <form class="card" id="fpin"><h3>Senha do app</h3><p class="muted" style="margin-top:-6px">${c.pinHash ? 'O app pede a senha ao abrir e depois de 5 minutos fora dele.' : 'Coloque uma senha para só você abrir o app neste aparelho.'} Anote a senha: sem ela, só dá pra entrar apagando os dados.</p>
@@ -1085,7 +1113,7 @@ telas.ajustes = sub => {
   const fg = $('#fg');
   fg.onsubmit = async e => {
     e.preventDefault(); const g = { ...GAR_PADRAO, ...(S.cfg.gar || {}) }; let ajustou = false;
-    Object.keys(GAR_MIN).forEach(k => { let v = parseInt(fg[k].value) || GAR_PADRAO[k]; if (v < GAR_MIN[k]) { v = GAR_MIN[k]; ajustou = true; } g[k] = v; });
+    Object.keys(GAR_MIN).filter(k => k !== 'servico').forEach(k => { let v = parseInt(fg[k].value) || GAR_PADRAO[k]; if (v < GAR_MIN[k]) { v = GAR_MIN[k]; ajustou = true; } g[k] = v; });
     g.fabricante = fg.fabricante.value.trim(); S.cfg.gar = g; await salvar();
     toast(ajustou ? 'Salvo. Alguns prazos voltaram ao mínimo da lei.' : 'Prazos de garantia salvos.'); render();
   };
@@ -1097,9 +1125,10 @@ telas.ajustes = sub => {
     S.cfg.pinHash = await hashPin(a); await salvar(); toast('Senha ativada.'); render();
   };
   if ($('#tirarPin')) $('#tirarPin').onclick = async () => { if (!confirm('Tirar a senha do app?')) return; S.cfg.pinHash = ''; await salvar(); toast('Senha removida.'); render(); };
+  $$('[name=assTec]').forEach(r => r.onchange = async () => { S.cfg.assTec = r.value === 'pronta'; $('#assPronta').hidden = !S.cfg.assTec; $('#assMao').hidden = S.cfg.assTec; await salvar(); toast(S.cfg.assTec ? 'Usando a assinatura pronta do técnico.' : 'Usando a assinatura feita à mão.'); });
   const pad = assinaturaPad($('#padE'));
   $('#limparE').onclick = () => pad.limpar();
-  $('#salvarE').onclick = async () => { if (pad.vazio()) return toast('Assine no quadro primeiro.'); S.cfg.assinatura = pad.png(); await salvar(); toast('Assinatura da empresa salva.'); render(); };
+  $('#salvarE').onclick = async () => { if (pad.vazio()) return toast('Assine no quadro primeiro.'); S.cfg.assinatura = pad.png(); S.cfg.assTec = false; await salvar(); toast('Assinatura salva.'); render(); };
   $('#bk').onclick = async () => {
     toast('Preparando a cópia…');
     const fotos = {};
@@ -1371,8 +1400,11 @@ function mesclar(d) {
   if (!d) return;
   if (d.Zerado && d.Zerado > (S.zeradoEm || '')) { zerarLocal(d.Zerado); toast('A planilha foi zerada. Este aparelho também começou do zero.', 6000); }
   const apagados = new Set((d.Apagados || []).map(a => a.id));
-  const junta = (local, remotos) => {
-    const mapa = new Map(local.map(x => [x.id, x]));
+  // A planilha é a referência: o que já foi enviado antes (tem marca em syncH) e não está mais lá foi apagado na planilha.
+  const junta = (local, rem) => {
+    const presente = Array.isArray(rem), remotos = rem || [];
+    const mapa = new Map(local.map(x => [x.id, x])), naPlanilha = new Set(remotos.filter(Boolean).map(r => r.id));
+    if (presente) local.forEach(x => { if (S.syncH[x.id] && !naPlanilha.has(x.id)) { mapa.delete(x.id); delete S.syncH[x.id]; } });
     remotos.forEach(r => {
       if (!r || !r.id || apagados.has(r.id) || antesDoZero(r)) return;
       const l = mapa.get(r.id);
@@ -1384,15 +1416,16 @@ function mesclar(d) {
     });
     return [...mapa.values()].filter(x => !apagados.has(x.id));
   };
-  S.locacoes = junta(S.locacoes || [], d.Locacoes || []).map(l => { const loc0 = l.contrato && !l.contrato.assinatura && (S.locacoes || []).find(x => x.id === l.id && x.contrato?.assinatura); return loc0 ? { ...l, contrato: { ...l.contrato, assinatura: loc0.contrato.assinatura } } : l; });
-  S.seq.locacao = Math.max(S.seq.locacao || 0, ...S.locacoes.map(l => l.num || 0));
-  S.visitas = junta(S.visitas || [], d.Visitas || []); barraRadar();
-  S.os = junta(S.os, d.OS || []); S.vendas = junta(S.vendas, d.Vendas || []); S.recibos = junta(S.recibos, d.Recibos || []);
-  S.mov = junta(S.mov || [], (d.Estoque_Mov || []).filter(m => !String(m.id).startsWith('venda:') && !antesDoZero(m)).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
+  S.locacoes = junta(S.locacoes || [], d.Locacoes).map(l => { const loc0 = l.contrato && !l.contrato.assinatura && (S.locacoes || []).find(x => x.id === l.id && x.contrato?.assinatura); return loc0 ? { ...l, contrato: { ...l.contrato, assinatura: loc0.contrato.assinatura } } : l; });
+  S.seq.locacao = Math.max(0, ...S.locacoes.map(l => Number(l.num) || 0));
+  S.visitas = junta(S.visitas || [], d.Visitas); barraRadar();
+  S.os = junta(S.os, d.OS); S.vendas = junta(S.vendas, d.Vendas); S.recibos = junta(S.recibos, d.Recibos);
+  S.mov = junta(S.mov || [], d.Estoque_Mov && d.Estoque_Mov.filter(m => !String(m.id).startsWith('venda:') && !antesDoZero(m)).map(m => ({ ...m, qtd: Number(m.qtd) || 0, valor_unit: m.valor_unit === '' ? null : Number(m.valor_unit) })));
   S.pedidos = (d.Pedidos_Site || []).filter(p => !antesDoZero(p)).map(p => ({ ...p, _mudou: (S.pedidos || []).find(x => x.id === p.id && x._mudou) ? true : undefined }));
   if (d.Avaliacoes) { const rem = d.Avaliacoes.filter(a => !antesDoZero(a)).map(a => ({ ...a, nota: Number(a.nota) || 0 })), ids = new Set(rem.map(a => a.id)); S.avaliacoes = [...rem, ...(S.avaliacoes || []).filter(a => a._env && !ids.has(a.id))]; }
   if (!S.metasMudou && d.Metas && d.Metas.length && !(S.zeradoEm && S.zeradoEm > (d.Zerado || ''))) { const m = {}; d.Metas.forEach(x => { (m[x.mes] = m[x.mes] || {})[x.indicador] = Number(x.meta) || 0; }); S.metas = m; }
-  S.seq.os = Math.max(S.seq.os, ...S.os.map(o => o.num || 0)); S.seq.venda = Math.max(S.seq.venda, ...S.vendas.map(v => v.num || 0)); S.seq.recibo = Math.max(S.seq.recibo, ...S.recibos.map(r => r.num || 0));
+  // Numeração segue o que existe na planilha (ex.: se a planilha só tem a OS 0001, a próxima é a 0002).
+  S.seq.os = Math.max(0, ...S.os.map(o => Number(o.num) || 0)); S.seq.venda = Math.max(0, ...S.vendas.map(v => Number(v.num) || 0)); S.seq.recibo = Math.max(0, ...S.recibos.map(r => Number(r.num) || 0));
 }
 window.addEventListener('online', () => agendarSync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && syncOn()) agendarSync(); });
@@ -1424,7 +1457,7 @@ const diaVis = iso => { if (!iso) return 'sem data'; const h = hoje(); return is
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const quandoVis = v => `${diaVis(v.data)}${v.hora ? ' às ' + v.hora : ''}`;
 const empresa = () => S.cfg.nome || 'Bulk Ink Express';
-const tecNome = () => primeiro(S.cfg.responsavel) || 'O técnico';
+const tecNome = () => primeiro(S.cfg.responsavel || P.TEC_NOME) || 'O técnico';
 const osDaVis = v => v.osId ? S.os.find(x => x.id === v.osId) : null;
 const equipVis = v => { const o = osDaVis(v); return (o ? P.equipTxt(o.equip) : v.equip) || ''; };
 const visitas = () => S.visitas || (S.visitas = []);
@@ -1472,16 +1505,23 @@ const RAD = { watch: null, timer: null, wake: null, vid: null, pos: null, ult: 0
 const novoToken = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
 const distM = (a, b) => { const r = x => x * Math.PI / 180, dLa = r(b.latitude - a.latitude), dLo = r(b.longitude - a.longitude); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(dLo / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
 const telEmp = () => (digitos(S.cfg.tel).length <= 11 ? '55' : '') + digitos(S.cfg.tel);
+// Código do App da Web da planilha (o que vem entre /s/ e /exec). Vai no link para o mapa do cliente ler também pela planilha.
+const idScript = () => { const m = /\/macros\/s\/([\w-]{20,120})\/exec$/.exec((S.cfg.sync && S.cfg.sync.url) || ''); return syncOn() && m ? m[1] : ''; };
 function linkRastreio(v) {
   if (!v.rastreio) return '';
   const u = new URL('rastreio.html', location.href.split('#')[0]);
   u.searchParams.set('t', v.rastreio); if (digitos(S.cfg.tel)) u.searchParams.set('w', telEmp());
+  if (idScript()) u.searchParams.set('s', idScript());
   return u.toString();
 }
+// Manda a posição por dois caminhos ao mesmo tempo: ntfy.sh e a planilha. Basta um funcionar para o cliente ver no mapa.
 async function publicarPos(v, extra) {
   const corpo = { tec: tecNome(), cli: primeiro(v.cliente?.nome), tipo: TIPOS_VIS[v.tipo].c, hora: v.hora || '', emp: empresa(), tel: telEmp(), q: Date.now(), ...extra };
-  const r = await fetch(RADAR_SRV + 'bie-' + v.rastreio, { method: 'POST', body: JSON.stringify(corpo) });
-  if (!r.ok) throw new Error(r.status === 429 ? 'Muitos envios seguidos, tentando de novo…' : 'Falha ao enviar a posição (' + r.status + ')');
+  const envios = [fetch(RADAR_SRV + 'bie-' + v.rastreio, { method: 'POST', body: JSON.stringify(corpo) }).then(r => { if (!r.ok) throw new Error(r.status === 429 ? 'Muitos envios seguidos, tentando de novo…' : 'Falha ao enviar a posição (' + r.status + ')'); })];
+  if (syncOn()) envios.push(chamarScript({ acao: 'posicao', token: v.rastreio, lat: corpo.lat, lng: corpo.lng, prec: corpo.prec, fim: corpo.fim ? 1 : 0, tecnico: corpo.tec, cliente: corpo.cli, tipo: corpo.tipo, hora: corpo.hora, empresa: corpo.emp, tel: corpo.tel }));
+  const res = await Promise.allSettled(envios);
+  RAD.vias = { ntfy: res[0].status === 'fulfilled', planilha: res[1] ? res[1].status === 'fulfilled' : null };
+  if (!res.some(x => x.status === 'fulfilled')) throw res[0].reason;
 }
 async function manterTela() { try { if ('wakeLock' in navigator && !document.hidden) RAD.wake = await navigator.wakeLock.request('screen'); } catch (e) { RAD.wake = null; } }
 async function mandarPos(forca) {
@@ -1637,6 +1677,7 @@ telas.visita_det = (id, ok) => {
   } else if (v.status === 'caminho') {
     passo = `<h3>A caminho</h3>${radarAqui ? `<p class="muted" style="margin-top:-6px">Radar ligado. Agora mande o link para ${esc(primeiro(c.nome))}. Depois volte para este app e deixe a tela aberta.</p>` : link ? '<div class="warn">O radar está parado neste aparelho. Toque em "Ligar o radar de novo" para o cliente voltar a ver você.</div>' : ''}
       <div class="btns"><button class="btn wa big" data-a="aviso-caminho">${ICO.wa}${av.caminho ? 'Mandar o aviso de novo' : 'Avisar: técnico a caminho'}</button>${link && !radarAqui ? '<button class="btn sec" data-a="radar">Ligar o radar de novo</button>' : ''}</div>
+      <p class="muted" style="font-size:13px"><b>Importante:</b> com o app fechado ou a tela apagada, o celular para de mandar a posição.</p>
       ${link ? `<p class="muted" style="font-size:13px;word-break:break-all">Link do mapa: <a href="${esc(link)}" target="_blank" rel="noopener">abrir</a></p>` : '<p class="muted" style="font-size:13px">Dica: na conversa do WhatsApp, toque no clipe > Localização > Localização em tempo real, para o cliente ver você chegando.</p>'}
       <button class="btn big ok" data-a="cheguei" style="margin-top:10px;width:100%">📍 Cheguei</button>`;
   } else if (v.status === 'chegou') {

@@ -236,6 +236,7 @@ class Doc {
       d.setPage(i);
       this.font(7.6, true).text(t(txt), W / 2, 289, { align: 'center' });
       if (n > 1) this.font(7, false, GREY).text(`Página ${i} de ${n}`, W - ML, 289, { align: 'right' });
+      if (this.cfg.assTec !== false && TEC.rub) { try { this.doc.addImage(TEC.rub, 'PNG', W - ML - 16, 279, 16, 16 * 219 / 598); } catch (e) {} }
       this.font(6, false, GREY).text(t('Dados pessoais usados só para este atendimento, a garantia e as obrigações fiscais (LGPD, Lei 13.709/2018). Para corrigir ou apagar, fale conosco no WhatsApp.'), W / 2, 293, { align: 'center' });
     }
   }
@@ -300,7 +301,10 @@ const soma = arr => arr.reduce((s, v) => s + (Number(v) || 0), 0);
 const totalOS = os => soma([...servicos(os).map(s => s.valor), os.modo === 'visita' ? os.deslocamento : 0, os.pecas]);
 const num = n => String(n || 0).padStart(4, '0');
 const MARCA = 'Bulk Ink Express · Especialista em impressoras de tanque · São Luís - MA';
-const assinaturaEmpresa = cfg => ({ img: cfg.assinatura || null, rot: `${cfg.responsavel ? cfg.responsavel + ' · ' : 'Técnico responsável · '}${cfg.nome || 'Bulk Ink Express'}`, sub: cfg.cnpj ? 'CNPJ ' + cfg.cnpj : '' });
+// Assinatura pronta do técnico (assinatura-tecnico.png) e rubrica (rubrica-tecnico.png), carregadas pelo app em TEC.
+const TEC = { sig: null, rub: null }, TEC_NOME = 'Paulo Sergio Lisboa de Oliveira Filho';
+const usaTec = cfg => cfg.assTec !== false && !!TEC.sig;
+const assinaturaEmpresa = cfg => ({ img: usaTec(cfg) ? TEC.sig : (cfg.assinatura || null), rot: `${cfg.responsavel || TEC_NOME} · Técnico responsável`, sub: [cfg.nome || 'Bulk Ink Express', cfg.cnpj ? 'CNPJ ' + cfg.cnpj : ''].filter(Boolean).join(' · ') });
 
 function checklist(os, cfg, logo) {
   const P = new Doc(cfg, logo);
@@ -334,7 +338,7 @@ function checklist(os, cfg, logo) {
   ], [os.modo === 'trouxe' ? 0 : -1, os.modo === 'visita' ? 1 : -1, ['aprovada', 'concluida'].includes(st) ? 2 : -1, st === 'recusada' ? 3 : -1, os.teste ? 4 : -1, os.devolvida ? 5 : -1]);
   P.quadro(os.obs || '', 'Observações:', 9);
   P.assinaturas([assinaturaEmpresa(cfg), { rot: 'Cliente', sub: c.nome || '' }]);
-  P.rodape('Orçamento sem compromisso · Garantia por escrito · Peça velha devolvida · ' + (cfg.nome || 'Bulk Ink Express'));
+  P.rodape('Orçamento sem compromisso · Garantia de 90 dias nas peças trocadas · Peça velha devolvida · ' + (cfg.nome || 'Bulk Ink Express'));
   return P.blob();
 }
 
@@ -373,7 +377,7 @@ function orcamento(os, cfg, logo) {
   P.lista([
     'O serviço só é feito após a sua aprovação. Para aprovar, é só responder este orçamento pelo WhatsApp.',
     os.modo === 'visita' ? 'Se não aprovar, paga apenas o deslocamento.' : 'Prefere trazer a impressora? Sem taxa de deslocamento.',
-    `Garantia por escrito de ${(cfg.gar && cfg.gar.servico) || 90} dias, conforme o Código de Defesa do Consumidor. Peça substituída devolvida ao cliente.`,
+    `Garantia de ${(cfg.gar && cfg.gar.peca) || 90} dias somente para peças trocadas. Serviços de manutenção geral não têm garantia. Peça substituída devolvida ao cliente.`,
     'Pagamento: Pix, dinheiro ou cartão.' + (cfg.pix ? ' Chave Pix: ' + cfg.pix : '')
   ]);
   P.assinaturas([assinaturaEmpresa(cfg)]);
@@ -408,7 +412,7 @@ function ordemServico(os, cfg, logo) {
   const sv = servicos(os);
   const linhas = sv.map(s => [{ t: s.servico, b: 1, s: 'Causa: ' + s.causa }, s.valor ? brl(s.valor) : 'R$ ______']);
   if (os.modo === 'visita') linhas.push([{ t: 'Deslocamento (visita no local)', b: 1 }, os.deslocamento ? brl(os.deslocamento) : 'R$ ______']);
-  if (os.pecas) linhas.push([{ t: 'Peças', b: 1 }, brl(os.pecas)]);
+  if (os.pecas) linhas.push([{ t: os.pecasDesc ? 'Peças: ' + os.pecasDesc : 'Peças', b: 1 }, brl(os.pecas)]);
   if (!linhas.length) linhas.push(['A definir', 'R$ ______']);
   P.tabela([{ t: 'Serviço', w: 146 }, { t: 'Valor', w: 40, a: 'r' }], linhas);
   P.totais([], totalOS(os) ? brl(totalOS(os)) : '', 'VALOR DO SERVIÇO');
@@ -447,10 +451,11 @@ function recibo(rec, cfg, logo) {
   if (rec.garantias && rec.garantias.length) {
     P.secao(1, 'Garantia');
     P.tabela([{ t: 'Item', w: 112 }, { t: 'Prazo', w: 34, a: 'r' }, { t: 'Válida até', w: 40, a: 'r' }],
-      rec.garantias.map(g => [{ t: g.desc, b: 1, s: g.extra || '' }, `${g.dias} dias`, dataBR(g.ate)]));
+      rec.garantias.map(g => [{ t: g.desc, b: 1, s: g.dias > 0 ? (g.extra || '') : '' }, g.dias > 0 ? `${g.dias} dias` : 'Sem garantia', g.dias > 0 ? dataBR(g.ate) : '-']));
+    const temPeca = rec.garantias.some(g => g.dias > 0);
     P.lista([
-      `Prazos contados a partir de ${dataBR(rec.data)}, conforme o Código de Defesa do Consumidor (art. 26). A garantia do fabricante soma-se à garantia legal (art. 50).`,
-      rec.tipo === 'venda' ? 'Cobre defeitos de fabricação ou funcionamento do produto.' : 'Cobre o serviço realizado e as peças trocadas, caso o mesmo defeito volte.',
+      rec.tipo === 'venda' ? `Prazos contados a partir de ${dataBR(rec.data)}. A garantia do fabricante soma-se a esta (CDC, art. 50).` : (temPeca ? `Garantia de 90 dias somente para as peças trocadas, contados a partir de ${dataBR(rec.data)}. Cobre defeito da peça instalada.` : 'Neste atendimento não houve troca de peças.'),
+      rec.tipo === 'venda' ? 'Cobre defeitos de fabricação ou funcionamento do produto.' : 'Serviços de manutenção geral (mão de obra, limpeza, desentupimento, reset e ajustes) não têm garantia.',
       'Não cobre: mau uso, queda ou transporte inadequado, tinta de má qualidade ou não recomendada, ligação em tensão errada, conserto ou abertura por terceiros, e desgaste natural de peças e consumíveis.',
       'Para usar a garantia, apresente este recibo.'
     ]);
@@ -554,5 +559,5 @@ function relatorioMensal(R, cfg, logo) {
   return P.blob();
 }
 
-window.BIE_PDF = { checklist, orcamento, ordemServico, recibo, contratoLocacao, laudoTeste, relatorioMensal, CK, servicos, totalOS, brl, dataBR, extenso, num, equipTxt };
+window.BIE_PDF = { TEC, TEC_NOME, checklist, orcamento, ordemServico, recibo, contratoLocacao, laudoTeste, relatorioMensal, CK, servicos, totalOS, brl, dataBR, extenso, num, equipTxt };
 })();

@@ -48,8 +48,10 @@ header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
   const q = new URLSearchParams(location.search), token = (q.get('t') || '').toLowerCase();
   const $ = s => document.querySelector(s);
   const okUrl = /^[a-f0-9]{24}$/.test(token);
-  // A posição chega pelo ntfy.sh (gratuito, código aberto), no canal secreto desta visita.
+  // A posição chega por dois caminhos: o ntfy.sh (gratuito, código aberto), no canal secreto desta visita,
+  // e a planilha da empresa (quando o link traz o código do App da Web). Vale a posição mais recente.
   const CANAL = 'https://ntfy.sh/bie-' + token + '/json?poll=1&since=latest';
+  const sid = q.get('s') || '', PLANILHA = /^[\w-]{20,120}$/.test(sid) ? 'https://script.google.com/macros/s/' + sid + '/exec?rastreio=' + token : '';
   const fim = (big, t, txt) => { document.body.innerHTML = `<header><img src="logo-fundo-escuro.png" alt="Bulk Ink Express"><div><b>Bulk Ink Express</b></div></header><div class="msg"><div><div class="big">${big}</div><h2 style="color:#0B1F3A">${t}</h2><p style="color:#5f6b78">${txt}</p>${tel ? `<a class="btn wa" href="https://wa.me/${tel}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ''}</div></div>`; clearInterval(timer); };
   let tel = (q.get('w') || '').replace(/\D/g, ''), timer = null, primeira = true, eu = null, euMk = null, tecMk = null, ult = null;
   const PEDIR = 'Olá! Recebi o link para acompanhar o técnico. Pode me mandar a sua localização em tempo real?';
@@ -77,9 +79,33 @@ header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
     d.haSeg = Math.max(0, Math.round(Date.now() / 1000 - (m.time || 0)));
     return d;
   }
+  async function lerPlanilha() {
+    if (!PLANILHA) return null;
+    const r = await fetch(PLANILHA, { cache: 'no-store', redirect: 'follow' });
+    const j = await r.json();
+    if (!j.ok) return j.erro === 'fim' ? { fim: 1, haSeg: 1e9, encerrado: true } : null;
+    const d = { tec: j.tec, tipo: j.tipo, hora: j.hora, tel: j.tel, fim: j.chegou ? 1 : 0, haSeg: 0 };
+    if (j.pos) Object.assign(d, { lat: j.pos.lat, lng: j.pos.lng, prec: j.pos.prec, haSeg: j.pos.haSeg });
+    return d;
+  }
+  // Junta as duas fontes: usa a posição mais nova e marca "chegou" se qualquer uma disser.
+  async function lerTudo() {
+    const [a, b] = await Promise.allSettled([lerUltima(), lerPlanilha()]);
+    if (a.status === 'rejected' && (b.status === 'rejected' || !PLANILHA)) throw a.reason;
+    const n = a.status === 'fulfilled' ? a.value : null, p = b.status === 'fulfilled' ? b.value : null;
+    if (!n && !p) return null;
+    if (!n || !p) return n || p;
+    const temPos = x => x.lat !== undefined && x.lat !== null;
+    const pos = temPos(n) && temPos(p) ? (n.haSeg <= p.haSeg ? n : p) : temPos(n) ? n : temPos(p) ? p : null;
+    const d = { ...p, ...n, fim: n.fim || (p.fim && !p.encerrado) ? 1 : 0, haSeg: Math.min(n.haSeg, p.haSeg) };
+    delete d.lat; delete d.lng; delete d.prec;
+    if (pos) Object.assign(d, { lat: pos.lat, lng: pos.lng, prec: pos.prec, haSeg: pos.haSeg });
+    if (p.encerrado && n.haSeg > 1800) d.fim = 1;
+    return d;
+  }
   async function buscar() {
     try {
-      const d = await lerUltima();
+      const d = await lerTudo();
       if (!d) { $('#st').textContent = 'Aguardando o técnico sair…'; $('#pulso').className = 'pulso off'; $('#info').textContent = 'Por segurança, a localização do técnico só aparece depois que ele sai para o seu atendimento. Esta página se atualiza sozinha. Se estiver demorando, peça a localização pelo WhatsApp.'; ligarWa(true); return; }
       if ((d.fim && d.haSeg > 1800) || d.haSeg > 6 * 3600) return fim('✅', 'Acompanhamento encerrado', 'Esta visita já terminou. Obrigado por escolher a Bulk Ink Express!');
       const j = { ok: true, chegou: !!d.fim, tec: d.tec, tipo: d.tipo, hora: d.hora, tel: d.tel, pos: d.lat !== undefined ? { lat: d.lat, lng: d.lng, prec: d.prec, haSeg: d.haSeg } : (ult && ult.pos) };

@@ -209,6 +209,51 @@ class Doc {
     });
     this.y += 2;
   }
+  // Garantia do recibo: uma faixa por item (verde = coberto até a data), o que cobre / não cobre lado a lado e como usar.
+  garantia(rec) {
+    const d = this.doc, venda = rec.tipo === 'venda', servico = g => !venda && !(g.dias > 0);
+    const com = rec.garantias.filter(g => g.dias > 0), semServ = rec.garantias.some(servico);
+    const faixas = rec.garantias.filter(g => !servico(g)).map(g => {
+      const ok = g.dias > 0;
+      this.font(10, true); const l = d.splitTextToSize(t(g.desc), 108);
+      this.font(7.8, false); const s = ok && g.extra ? d.splitTextToSize(t(g.extra), 108) : [];
+      return { ok, l, s, dir: ok ? 'Válida até ' + dataBR(g.ate) : 'Sem garantia', sub: ok ? `${g.dias} dias a partir de ${dataBR(rec.data)}` : '', h: Math.max(13, l.length * 4.3 + s.length * 3.4 + 6) };
+    });
+    if (!com.length && !venda) faixas.push({ ok: false, l: ['Nenhuma peça foi trocada neste atendimento'], s: ['A garantia vale para peças trocadas. Serviço de manutenção geral não tem garantia.'], dir: 'Sem garantia', sub: '', h: 14 });
+    const colW = (CW - 6) / 2;
+    const prep = itens => { this.font(8.6, false); return itens.map(x => d.splitTextToSize(t(x), colW - 5)); };
+    const soPeca = com.every(g => /^Peça/.test(g.desc));
+    const cobre = prep(venda ? ['Defeito de fabricação ou de funcionamento do produto.', 'A garantia do fabricante, quando houver, soma-se a esta (CDC, art. 50).'] : [soPeca ? 'Defeito da peça trocada.' : 'Defeito nos itens listados acima.']);
+    const nao = prep([...(semServ ? ['Serviço de manutenção geral: mão de obra, limpeza, desentupimento, reset e ajustes.'] : []),
+      'Mau uso, queda ou transporte inadequado.', 'Tinta de má qualidade ou não recomendada.', 'Ligação em tensão errada.', 'Conserto ou abertura por terceiros.', 'Desgaste natural de peças e consumíveis.']);
+    const alt = c => 5.5 + c.reduce((s, l) => s + l.length * 3.7 + 0.8, 0), hCols = Math.max(alt(cobre), alt(nao));
+    this.garante(Math.min(8 + faixas.reduce((s, f) => s + f.h + 2, 0) + (com.length ? hCols + 14 : 0), 150));
+    this.font(12, true).text('Garantia', ML, this.y + 4.4); this.y += 7.5;
+    faixas.forEach(f => {
+      this.garante(f.h + 2);
+      const cor = f.ok ? '#0d7a3b' : GREY, meio = this.y + f.h / 2;
+      d.setFillColor(f.ok ? '#e3f6ea' : '#eef1f4'); d.roundedRect(ML, this.y, CW, f.h, 1.6, 1.6, 'F');
+      const y0 = meio - (f.l.length * 4.3 + f.s.length * 3.4) / 2 + 3.3;
+      this.font(10, true, '#1a1a1a').text(f.l, ML + 5, y0);
+      if (f.s.length) this.font(7.8, false, GREY).text(f.s, ML + 5, y0 + f.l.length * 4.3 - 0.2);
+      this.font(11.5, true, cor).text(t(f.dir), W - ML - 5, f.sub ? meio - 0.3 : meio + 1.4, { align: 'right' });
+      if (f.sub) this.font(7.8, false, '#333333').text(t(f.sub), W - ML - 5, meio + 4, { align: 'right' });
+      this.y += f.h + 2;
+    });
+    if (!com.length) { this.y += 2; return; }
+    this.garante(hCols + 14); this.y += 1;
+    const y0 = this.y;
+    [['O que a garantia cobre', cobre, '#0d7a3b'], ['O que a garantia não cobre', nao, '#b13030']].forEach(([tit, itens, cor], i) => {
+      const x = ML + i * (colW + 6); let y = y0;
+      this.font(9.2, true, cor).text(t(tit), x, y + 3.2); y += 5.5;
+      itens.forEach(l => { d.setFillColor(cor); d.circle(x + 1, y + 1.5, 0.6, 'F'); this.font(8.6, false, '#333333').text(l, x + 3.6, y + 2.6); y += l.length * 3.7 + 0.8; });
+    });
+    this.y = y0 + hCols + 1.5;
+    const datas = [...new Set(com.map(g => g.ate))];
+    this.font(8.8, true).text('Como usar:', ML, this.y + 3); const lw = d.getTextWidth('Como usar:') + 1.6;
+    this.font(8.8, false, '#1a1a1a').text(t(`chame no WhatsApp ${this.cfg.tel || '(98) 98728-9223'} ${datas.length === 1 ? 'até ' + dataBR(datas[0]) : 'dentro do prazo de cada item'} e apresente este recibo (nº ${num(rec.num)}).`), ML + lw, this.y + 3);
+    this.y += 7;
+  }
   // assinaturas = [{img, rot, sub}]
   assinaturas(lista) {
     const d = this.doc;
@@ -449,16 +494,7 @@ function recibo(rec, cfg, logo) {
   P.totais([['Forma de pagamento', rec.pagamento || '-']], total ? brl(total) : '', 'TOTAL PAGO');
   if (rec.descricao) P.lista([rec.descricao]);
   if (rec.garantias && rec.garantias.length) {
-    P.secao(1, 'Garantia');
-    P.tabela([{ t: 'Item', w: 112 }, { t: 'Prazo', w: 34, a: 'r' }, { t: 'Válida até', w: 40, a: 'r' }],
-      rec.garantias.map(g => [{ t: g.desc, b: 1, s: g.dias > 0 ? (g.extra || '') : '' }, g.dias > 0 ? `${g.dias} dias` : 'Sem garantia', g.dias > 0 ? dataBR(g.ate) : '-']));
-    const temPeca = rec.garantias.some(g => g.dias > 0);
-    P.lista([
-      rec.tipo === 'venda' ? `Prazos contados a partir de ${dataBR(rec.data)}. A garantia do fabricante soma-se a esta (CDC, art. 50).` : (temPeca ? `Garantia de 90 dias somente para as peças trocadas, contados a partir de ${dataBR(rec.data)}. Cobre defeito da peça instalada.` : 'Neste atendimento não houve troca de peças.'),
-      rec.tipo === 'venda' ? 'Cobre defeitos de fabricação ou funcionamento do produto.' : 'Serviços de manutenção geral (mão de obra, limpeza, desentupimento, reset e ajustes) não têm garantia.',
-      'Não cobre: mau uso, queda ou transporte inadequado, tinta de má qualidade ou não recomendada, ligação em tensão errada, conserto ou abertura por terceiros, e desgaste natural de peças e consumíveis.',
-      'Para usar a garantia, apresente este recibo.'
-    ]);
+    P.garantia(rec);
   } else if (rec.garantia) P.lista([`Garantia: ${rec.garantia}, a contar desta data.`]);
   P.font(9, false).text(t(`${cfg.cidade || 'São Luís - MA'}, ${dataExtenso(rec.data)}.`), ML, P.y + 3); P.y += 5;
   P.assinaturas([assinaturaEmpresa(cfg), { img: rec.assinatura || null, rot: 'Cliente', sub: (c.nome || '') + (rec.assinadoEm ? ' · assinado no atendimento' : '') }]);

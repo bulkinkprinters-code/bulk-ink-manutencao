@@ -107,6 +107,11 @@ function garantiasPara(tipo, ori, gar) {
 }
 const garAte = r => r && r.garantias && r.garantias.length ? r.garantias.reduce((m, g) => g.dias > 0 && (g.ate || '') > m ? g.ate : m, '') : '';
 const garTag = r => { const ate = garAte(r); if (!ate) return ''; return ate >= hoje() ? `<span class="tag t-concluida">Em garantia até ${dBR(ate)}</span>` : `<span class="tag t-recusada">Garantia vencida em ${dBR(ate)}</span>`; };
+// Faixa de garantia na tela: verde com a data final, ou cinza sem garantia
+const faixaGar = (g, extra = '') => `<div class="gar ${g.dias > 0 ? 'ok' : ''}"><b>${esc(g.desc)}</b>${g.dias > 0 ? `<span>Válida até <b data-ate>${dBR(g.ate)}</b> · ${g.dias} dias</span>` : '<span>Sem garantia</span>'}${g.dias > 0 && g.extra ? `<small>${esc(g.extra)}</small>` : ''}${extra}</div>`;
+const SEM_PECA = 'Nenhuma peça foi trocada neste atendimento';
+// Na manutenção: as peças trocadas; o serviço geral vira só uma linha explicando que não entra.
+const garantiasTela = r => { const gs = r.garantias || [], venda = r.tipo === 'venda', l = gs.filter(g => venda || g.dias > 0); if (!gs.length) return ''; return `<div style="margin-top:12px"><b style="color:var(--navy)">Garantia</b>${l.map(g => faixaGar(g)).join('') || faixaGar({ desc: SEM_PECA, dias: 0 })}${!venda && l.length < gs.length ? '<p class="muted" style="margin:6px 0 0;font-size:13px">O serviço de manutenção geral (mão de obra, limpeza, desentupimento, reset, ajustes) não tem garantia.</p>' : ''}</div>`; };
 const reciboDe = o => o && o.reciboId ? S.recibos.find(r => r.id === o.reciboId) : null;
 
 const PADRAO = () => ({ v: 1, cfg: { nome: 'Bulk Ink Express', cnpj: '', responsavel: '', tel: '(98) 98728-9223', email: '', endereco: '', cidade: 'São Luís - MA', pix: '', gar: { ...GAR_PADRAO }, validade: 7, assinatura: '' }, os: [], vendas: [], recibos: [], mov: [], metas: {}, pedidos: [], avaliacoes: [], locacoes: [], visitas: [], apagados: [], syncH: {}, seq: { os: 0, venda: 0, recibo: 0, locacao: 0 }, backup: null, zeradoEm: '' });
@@ -597,8 +602,9 @@ telas.recibo_novo = (tipo, id) => {
       </div>
       <label class="f" style="margin-top:12px">Observação no recibo (opcional)<input name="descricao" placeholder="Ex.: Pago 50% de entrada"></label>
     </div>
-    <div class="card"><h3>Garantia</h3><p class="muted" style="margin-top:-6px">${tipo === 'venda' ? 'Prazos contados a partir de hoje. Pode aumentar, mas não diminuir.' : 'Garantia de 90 dias só nas peças trocadas. Serviço de manutenção geral não tem garantia. Se trocou alguma peça, escreva qual em "Editar OS" > "Quais peças foram trocadas".'}</p>
-      ${gars.map((g, i) => g.k === 'servico' && tipo !== 'venda' ? `<div class="svc" style="grid-template-columns:1fr 120px"><div class="t"><b>${esc(g.desc)}</b></div><b style="text-align:right;color:var(--mut)">Sem garantia</b><input type="hidden" name="gd_${i}" value="0"></div>` : `<div class="svc" style="grid-template-columns:1fr 120px"><div class="t"><b>${esc(g.desc)}</b><span>${g.extra ? esc(g.extra) + ' · ' : ''}mínimo: ${GAR_MIN[g.k || 'servico']} dias</span></div><label class="f" style="margin:0">Dias<input name="gd_${i}" type="number" min="${GAR_MIN[g.k || 'servico']}" inputmode="numeric" value="${g.dias}"></label></div>`).join('')}
+    <div class="card"><h3>Garantia</h3><p class="muted" style="margin-top:-6px">${tipo === 'venda' ? 'O prazo conta a partir de hoje. Pode aumentar, mas não diminuir.' : 'Vale só para as peças trocadas. O serviço de manutenção geral não tem garantia.'}</p>
+      ${gars.map((g, i) => { const min = GAR_MIN[g.k || 'servico']; return g.k === 'servico' && tipo !== 'venda' ? '' : faixaGar({ ...g, ate: g.dias > 0 ? somaDias(hoje(), g.dias) : '' }, `<label class="f">Prazo em dias (mínimo ${min})<input name="gd_${i}" type="number" min="${min}" inputmode="numeric" value="${g.dias}"></label>`); }).join('')}
+      ${tipo !== 'venda' && !gars.some(g => g.k === 'peca') ? faixaGar({ desc: SEM_PECA, dias: 0 }) + `<p class="muted" style="margin:10px 0 8px">Trocou alguma peça? Escreva qual foi no campo "Quais peças foram trocadas" da OS, e a garantia aparece aqui.</p><a class="btn sec" style="width:100%" href="#atendimento/${ori.id}">Colocar a peça trocada na OS</a>` : ''}
     </div>
     <div class="card"><h3>Assinatura do cliente</h3>
       <div class="tog" style="margin-bottom:12px"><label><input type="radio" name="pres" value="sim" checked>Cliente está aqui: assinar agora</label><label><input type="radio" name="pres" value="nao">Sem assinatura (atendimento à distância)</label></div>
@@ -607,6 +613,7 @@ telas.recibo_novo = (tipo, id) => {
     <button class="btn big ok" type="submit" id="gerar">Assinar e gerar recibo</button>
   </form>`;
   const f = $('#fr'); moneyBlur(f);
+  f.addEventListener('input', e => { if (!/^gd_/.test(e.target.name)) return; const g = gars[+e.target.name.slice(3)], x = e.target.closest('.gar').querySelector('[data-ate]'); if (x) x.textContent = dBR(somaDias(hoje(), Math.max(GAR_MIN[g.k || 'servico'], parseInt(e.target.value) || g.dias))); });
   const pad = assinaturaPad($('#pad'));
   $('#limpar').onclick = () => pad.limpar();
   f.addEventListener('change', () => { const sim = f.pres.value === 'sim'; $('#padBox').hidden = !sim; $('#gerar').textContent = sim ? 'Assinar e gerar recibo' : 'Gerar recibo'; });
@@ -621,11 +628,12 @@ telas.recibo_novo = (tipo, id) => {
       total: money(f.total.value) || 0, pagamento: f.pagamento.value, garantias, descricao: f.descricao.value.trim(),
       assinatura: sim ? pad.png() : null, assinadoEm: sim ? agora() : null };
     S.recibos.push(r); ori.reciboId = r.id;
-    if (tipo !== 'venda') { ori.status = 'concluida'; ori.concluidoEm = hoje(); (ori.hist = ori.hist || []).push({ q: agora(), t: `Serviço concluído · recibo ${num(r.num)}${sim ? ' assinado pelo cliente' : ''}` }); }
+    if (tipo !== 'venda') { ori.status = 'concluida'; ori.concluidoEm = hoje(); (ori.hist = ori.hist || []).push({ q: agora(), t: `Serviço concluído · recibo ${num(r.num)}${sim ? ' assinado pelo cliente' : ''}` });
+      visDaOS(ori).filter(v => v.tipo === 'manutencao' && v.status === 'chegou').forEach(v => { v.status = 'feita'; v.feita = agora(); (v.hist = v.hist || []).push({ q: agora(), t: `Visita feita · recibo ${num(r.num)}` }); }); }
     await salvar(); ir(`#recibo/${r.id}/novo`);
   };
 };
-const msgRec = r => `Olá, ${primeiro(r.cliente.nome)}! Segue o seu recibo nº ${num(r.num)} da ${S.cfg.nome || 'Bulk Ink Express'}${r.total ? `, no valor de ${brl(r.total)}` : ''}.${garAte(r) ? ` Garantia até ${dBR(garAte(r))} (detalhes no recibo).` : (r.garantia ? ` Garantia: ${r.garantia}.` : '')}\n\nObrigado pela confiança!`;
+const msgRec = r => `Olá, ${primeiro(r.cliente.nome)}! Segue o seu recibo nº ${num(r.num)} da ${S.cfg.nome || 'Bulk Ink Express'}${r.total ? `, no valor de ${brl(r.total)}` : ''}.${garAte(r) ? ` Garantia ${r.tipo !== 'venda' && r.garantias.every(g => !(g.dias > 0) || /^Peça/.test(g.desc)) ? 'da peça trocada ' : ''}até ${dBR(garAte(r))} (detalhes no recibo).` : (r.garantia ? ` Garantia: ${r.garantia}.` : '')}\n\nObrigado pela confiança!`;
 // ----- Impressoras locadas -----
 const TIPOS_EST = ['Empresa', 'Escritório', 'Escola', 'Clínica / consultório', 'Comércio / loja', 'Órgão público', 'Igreja / associação', 'Pessoa física', 'Outro'];
 const totalLoc = l => Number(l.valorFixo) || (l.impressoras || []).reduce((s, i) => s + (Number(i.valor) || 0), 0);
@@ -811,7 +819,7 @@ telas.recibo_det = (id, novo) => {
     <button class="btn sec" data-a="ver" style="width:100%;margin-bottom:14px">${ICO.doc}Ver o PDF</button>
     <div class="card"><h3>${esc(c.nome)}</h3>
       <div class="row"><span>Referente a</span><span>${esc(r.ref)}</span></div><div class="row"><span>Data</span><span>${dBR(r.data)}</span></div>
-      <div class="row"><span>Pagamento</span><span>${esc(r.pagamento)}</span></div>${(r.garantias || []).map(g => `<div class="row"><span>Garantia · ${esc(g.desc)}</span><span>${g.dias > 0 ? `${g.dias} dias, até ${dBR(g.ate)}` : 'Sem garantia'}</span></div>`).join('')}${r.garantia ? `<div class="row"><span>Garantia</span><span>${esc(r.garantia)}</span></div>` : ''}<div style="margin-top:8px">${garTag(r)}</div>
+      <div class="row"><span>Pagamento</span><span>${esc(r.pagamento)}</span></div>${r.garantia ? `<div class="row"><span>Garantia</span><span>${esc(r.garantia)}</span></div>` : ''}${garantiasTela(r)}<div style="margin-top:8px">${garTag(r)}</div>
       <div class="tot" style="margin-top:10px"><span>Valor</span><span>${brl(r.total)}</span></div>
       ${r.assinatura ? `<p class="muted">Assinatura do cliente:</p><img class="sig-prev" src="${r.assinatura}" alt="Assinatura do cliente">` : '<p class="muted">Sem assinatura do cliente.</p>'}
     </div>
@@ -1596,6 +1604,21 @@ function encerrarRadar(v) {
   if (RAD.vid === v.id) pararRadar();
   if (v.rastreio && v.status !== 'agendada') publicarPos(v, { fim: 1 }).catch(() => {});
 }
+// Da visita direto para o serviço: marca a chegada e abre a OS ligada ou, se não houver, o checklist já preenchido com os dados da visita.
+const btnServico = (v, os) => `<button class="btn big ok" style="width:100%" data-a="servico">🔧 ${os ? `${v.status === 'agendada' || v.status === 'caminho' ? 'Iniciar' : 'Continuar'} o serviço (OS ${num(os.num)})` : 'Iniciar o serviço'}</button>`;
+async function irParaServico(v) {
+  if (['agendada', 'caminho'].includes(v.status)) {
+    if ((v.data || '') > hoje() && !confirm(`Esta visita está marcada para ${quandoVis(v)}. Começar o serviço agora?`)) return;
+    encerrarRadar(v);
+    v.status = 'chegou'; v.chegou = agora(); (v.hist = v.hist || []).push({ q: agora(), t: 'Serviço iniciado no local' });
+    await salvar(); barraRadar();
+  }
+  const os = osDaVis(v); if (os) return ir('#os/' + os.id);
+  const txt = v.equip || '', marca = (MARCAS.find(m => new RegExp('\\b' + m + '\\b', 'i').test(txt)) || '');
+  const modelo = (marca ? txt.replace(new RegExp('\\b' + marca + '\\b', 'i'), '') : txt).replace(/\s+/g, ' ').trim();
+  window.__prefill = { origem: v.pedidoId ? 'Site' : ORIGENS[0], modo: 'visita', pedidoId: v.pedidoId || undefined, visitaId: v.id, cliente: { ...v.cliente }, equip: { marca, modelo }, defeito: v.defeito || '' };
+  ir('#atendimento/novo');
+}
 async function marcarChegou(v) {
   encerrarRadar(v);
   v.status = 'chegou'; v.chegou = agora(); (v.hist = v.hist || []).push({ q: agora(), t: 'Técnico chegou ao local · radar desligado' });
@@ -1660,7 +1683,7 @@ telas.visita_form = id => {
     if (!d.cliente.nome) return toast('Falta o nome do cliente.');
     let alvo;
     if (nova) {
-      alvo = { id: uid(), status: 'agendada', criado: agora(), osId: v.osId || '', pedidoId: v.pedidoId || '', avisos: {}, hist: [{ q: agora(), t: `${TIPOS_VIS[d.tipo].n} agendada para ${dBR(d.data)} às ${d.hora}` }], ...d };
+      alvo = { id: uid(), status: 'agendada', criado: agora(), osId: v.osId || '', pedidoId: v.pedidoId || '', defeito: v.defeito || '', avisos: {}, hist: [{ q: agora(), t: `${TIPOS_VIS[d.tipo].n} agendada para ${dBR(d.data)} às ${d.hora}` }], ...d };
       visitas().push(alvo);
       if (alvo.osId) { const o = osDaVis(alvo); if (o) (o.hist = o.hist || []).push({ q: agora(), t: `${TIPOS_VIS[d.tipo].n} agendada: ${dBR(d.data)} às ${d.hora}` }); }
       if (alvo.pedidoId) { const p = (S.pedidos || []).find(x => x.id === alvo.pedidoId); if (p && p.status === 'novo') { p.status = 'agendado'; p._mudou = true; } }
@@ -1684,32 +1707,35 @@ telas.visita_det = (id, ok) => {
   let passo = '';
   if (v.status === 'agendada') {
     passo = `<h3>${t.vai ? 'Na hora de sair' : 'Quando o cliente chegar'}</h3>` + (t.vai
-      ? `<p class="muted" style="margin-top:-6px">Toque ao sair. O app liga o radar e depois você manda o link para o cliente acompanhar no mapa.</p><button class="btn big" data-a="sair">🚗 Estou saindo agora</button>`
+      ? `<p class="muted" style="margin-top:-6px">Toque ao sair. O app liga o radar e depois você manda o link para o cliente acompanhar no mapa.</p><button class="btn big" data-a="sair">🚗 Estou saindo agora</button>${v.tipo === 'manutencao' ? `<p class="muted" style="margin:14px 0 8px">Já está com o cliente? Vá direto para o serviço, sem ligar o radar.</p>${btnServico(v, os)}` : ''}`
       : `<p class="muted" style="margin-top:-6px">Entregue a impressora e faça o recibo na OS.</p><button class="btn big ok" data-a="feita">✓ Cliente retirou</button>`);
   } else if (v.status === 'caminho') {
     passo = `<h3>A caminho</h3>${radarAqui ? `<p class="muted" style="margin-top:-6px">Radar ligado. Agora mande o link para ${esc(primeiro(c.nome))}. Depois volte para este app e deixe a tela aberta.</p>` : link ? '<div class="warn">O radar está parado neste aparelho. Toque em "Ligar o radar de novo" para o cliente voltar a ver você.</div>' : ''}
       <div class="btns"><button class="btn wa big" data-a="aviso-caminho">${ICO.wa}${av.caminho ? 'Mandar o aviso de novo' : 'Avisar: técnico a caminho'}</button>${link && !radarAqui ? '<button class="btn sec" data-a="radar">Ligar o radar de novo</button>' : ''}</div>
       <p class="muted" style="font-size:13px"><b>Importante:</b> com o app fechado ou a tela apagada, o celular para de mandar a posição.</p>
       ${link ? `<p class="muted" style="font-size:13px;word-break:break-all">Link do mapa: <a href="${esc(link)}" target="_blank" rel="noopener">abrir</a></p>` : '<p class="muted" style="font-size:13px">Dica: na conversa do WhatsApp, toque no clipe > Localização > Localização em tempo real, para o cliente ver você chegando.</p>'}
-      <button class="btn big ok" data-a="cheguei" style="margin-top:10px;width:100%">📍 Cheguei</button>`;
+      <button class="btn big ok" data-a="cheguei" style="margin-top:10px;width:100%">📍 Cheguei</button>${v.tipo === 'manutencao' ? `<div style="margin-top:10px">${btnServico(v, os)}</div>` : ''}`;
   } else if (v.status === 'chegou') {
     passo = `<h3>No local</h3><p class="muted" style="margin-top:-6px">Chegou ${new Date(v.chegou).toLocaleTimeString('pt-BR', { timeStyle: 'short' })}. O radar foi desligado.</p>
-      <div class="btns"><button class="btn big ok" data-a="feita">✓ Visita feita</button>${os ? `<button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button>` : v.tipo !== 'entrega' ? '<button class="btn sec" data-a="nova-os">Abrir OS (checklist)</button>' : ''}</div>`;
+      ${v.tipo === 'manutencao' ? `${btnServico(v, os)}<div class="btns" style="margin-top:10px"><button class="btn sec" data-a="feita">✓ Visita feita</button></div>` : `<div class="btns"><button class="btn big ok" data-a="feita">✓ Visita feita</button>${os ? `<button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button>` : v.tipo !== 'entrega' ? '<button class="btn sec" data-a="servico">Abrir OS (checklist)</button>' : ''}</div>`}`;
   } else if (v.status === 'feita') {
-    passo = `<h3>Visita feita</h3><p class="muted" style="margin:0">${v.feita ? 'Em ' + new Date(v.feita).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}</p>${os ? `<div class="btns" style="margin-top:10px"><button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button></div>` : ''}`;
+    passo = `<h3>Visita feita</h3><p class="muted" style="margin:0">${v.feita ? 'Em ' + new Date(v.feita).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}</p>${os ? `<div class="btns" style="margin-top:10px"><button class="btn sec" data-go="#os/${os.id}">Abrir a OS</button></div>` : ['manutencao', 'coleta'].includes(v.tipo) ? `<div style="margin-top:10px">${btnServico(v, os)}</div>` : ''}`;
     const rAv = avalAlvo(v), aAv = avalDe(rAv), pedida = rAv.avalPedida;
     passo += `<h3 style="margin-top:16px">Avaliação do cliente</h3>${aAv ? `<p style="margin:0"><span class="stars">${estrelas(aAv.nota)}</span> <b>${aAv.nota} de 5</b>${aAv.comentario ? ` · "${esc(aAv.comentario)}"` : ''}</p>` : `<p class="muted" style="margin-top:-6px">${pedida ? `Pedido enviado em ${dBR(pedida)}.` : 'Mande o link para o cliente dar uma nota de 1 a 5 estrelas.'}</p><button class="btn wa" data-a="aval">${ICO.wa}${pedida ? 'Pedir de novo' : 'Pedir avaliação'}</button>`}`;
   } else passo = `<h3>Visita cancelada</h3><button class="btn sec" data-a="reativar">Reativar</button>`;
+  // Depois de confirmar com o cliente, o próximo passo (sair ou iniciar o serviço) fica em primeiro lugar.
+  const subir = ativa && (!!av.agendado || v.status !== 'agendada');
   main().innerHTML = `<h2>${esc(t.n)} ${tagVis(v.status)}</h2>
     ${ok ? `<div class="done"><b>✓ Visita agendada!</b>Agora avise ${esc(primeiro(c.nome))} no WhatsApp:</div>` : ''}
     <div class="card"><div class="hero"><span>Quando</span><b style="font-size:26px">${esc(cap(quandoVis(v)))}</b><span>${dBR(v.data)}</span></div></div>
+    ${subir ? `<div class="card">${passo}</div>` : ''}
     ${ativa ? `<div class="card"><h3>Avisos para o cliente</h3><p class="muted" style="margin-top:-6px">Abre o WhatsApp com a mensagem pronta. Você só aperta enviar.</p>
       <div style="display:grid;gap:8px">
         <div><button class="btn wa" style="width:100%" data-a="aviso-agendado">${ICO.wa}${esc(AVISOS.agendado(v))}</button>${quando(av.agendado)}</div>
         <div><button class="btn ${v.data === hoje() || v.data === somaDias(hoje(), 1) ? 'wa' : 'sec'}" style="width:100%" data-a="aviso-lembrete">${ICO.wa}Lembrete (${esc(diaVis(v.data))})</button>${quando(av.lembrete)}</div>
         ${v.status === 'chegou' ? `<div><button class="btn sec" style="width:100%" data-a="aviso-chegou">${ICO.wa}Avisar que chegou</button>${quando(av.chegou)}</div>` : ''}
       </div></div>` : ''}
-    <div class="card">${passo}</div>
+    ${subir ? '' : `<div class="card">${passo}</div>`}
     <div class="card"><h3>Cliente</h3>
       <div class="row"><span>Nome</span><span>${esc(c.nome)}</span></div>
       ${c.tel ? `<div class="row"><span>WhatsApp</span><span><a href="${esc(waLink(c.tel, `Olá, ${primeiro(c.nome)}! Aqui é da ${empresa()}.`))}" target="_blank" rel="noopener">${esc(c.tel)}</a></span></div>` : '<div class="warn">Falta o WhatsApp do cliente. Toque em Editar para colocar.</div>'}
@@ -1736,7 +1762,7 @@ telas.visita_det = (id, ok) => {
     feita: async () => { encerrarRadar(v); await reg(v.tipo === 'retirada' ? 'Cliente retirou a impressora' : 'Visita feita', { status: 'feita', feita: agora() }); },
     cancelar: async () => { if (!confirm('Cancelar esta visita?')) return; encerrarRadar(v); await reg('Visita cancelada', { status: 'cancelada' }); },
     reativar: () => reg('Visita reativada', { status: 'agendada' }),
-    'nova-os': () => { window.__prefill = { origem: v.pedidoId ? 'Site' : ORIGENS[0], modo: 'visita', pedidoId: v.pedidoId || undefined, visitaId: v.id, cliente: { ...c }, defeito: v.defeito || '' }; ir('#atendimento/novo'); },
+    servico: () => irParaServico(v),
     del: async () => { if (!confirm('Excluir esta visita? Isso não tem volta.')) return; encerrarRadar(v); S.visitas = visitas().filter(x => x !== v); marcarApagado('visita', v.id); await salvar(); barraRadar(); toast('Visita excluída.'); ir('#agenda'); }
   };
   main().onclick = ev => { const b = ev.target.closest('[data-a],[data-go]'); if (!b) return; if (b.dataset.go) return ir(b.dataset.go); const fn = acoes[b.dataset.a]; if (fn) fn(); };

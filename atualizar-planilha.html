@@ -23,7 +23,7 @@ textarea{width:100%;box-sizing:border-box;height:120px;font:12px monospace;borde
 <body>
 <header>Atualizar o código da planilha</header>
 <main>
-  <div class="card"><h2>Por que fazer isso</h2>O código novo guarda as <b>fotos</b> (do equipamento e dos testes) e os <b>PDFs das notas fiscais</b> numa pasta do seu Google Drive. Assim o celular, o notebook e o tablet mostram as mesmas fotos e notas. É uma vez só e leva uns 5 minutos. <b>No computador é mais fácil.</b></div>
+  <div class="card"><h2>Por que fazer isso</h2>O código novo liga o <b>painel do cliente</b>: a página onde ele acompanha a manutenção pelo link que você manda no WhatsApp. Também guarda as <b>fotos</b> (do equipamento e dos testes) e os <b>PDFs das notas fiscais</b> numa pasta do seu Google Drive. Assim o celular, o notebook e o tablet mostram as mesmas fotos e notas. É uma vez só e leva uns 5 minutos. <b>No computador é mais fácil.</b></div>
   <div class="card"><h2>1. Copie o código</h2>
     <button class="btn ok" id="copiar" type="button">Copiar o código novo</button><p id="st"></p>
     <textarea id="cod" readonly aria-label="Código"></textarea></div>
@@ -33,7 +33,7 @@ textarea{width:100%;box-sizing:border-box;height:120px;font:12px monospace;borde
     <li>Toque dentro do código, segure e escolha <b class="k">Selecionar tudo</b> (no computador: Ctrl+A). Depois segure de novo e escolha <b class="k">Colar</b> (Ctrl+V). O código antigo é trocado pelo novo.</li>
     <li>Toque no disquete 💾 (<b class="k">Salvar</b>) no topo.</li>
   </ol></div>
-  <div class="card"><h2>3. Autorize o Google Drive</h2><ol>
+  <div class="card"><h2>3. Autorize o Google Drive</h2><p><b>Já fez este passo antes?</b> Pule para o passo 4.</p><ol>
     <li>No topo do Apps Script, onde aparece o nome de uma função, escolha <b class="k">pastaArquivos</b> e toque em <b class="k">Executar</b>.</li>
     <li>Vai pedir autorização (agora inclui o Google Drive). Toque em <b class="k">Revisar permissões</b>, escolha a sua conta, <b class="k">Avançado</b> &gt; <b class="k">Acessar (não seguro)</b> &gt; <b class="k">Permitir</b>. Esse aviso aparece porque o código é seu, não de uma empresa.</li>
     <li>Ele cria no seu Drive a pasta <b>"Bulk Ink · fotos e notas do app (não mexer)"</b>.</li>
@@ -42,7 +42,7 @@ textarea{width:100%;box-sizing:border-box;height:120px;font:12px monospace;borde
     <li>Toque no botão azul <b class="k">Implantar</b> (canto de cima) &gt; <b class="k">Gerenciar implantações</b>.</li>
     <li>Toque no lápis ✏️ (editar).</li>
     <li>Em <b class="k">Versão</b>, escolha <b class="k">Nova versão</b> e toque em <b class="k">Implantar</b>. O endereço continua o mesmo: não precisa mudar nada no app.</li>
-  </ol>Pronto. Abra o app: em até 1 minuto as fotos começam a subir para o Drive, e os outros aparelhos passam a ver.</div>
+  </ol>Pronto. Abra o app: em até 1 minuto o cartão <b>Painel do cliente</b> fica liberado dentro de cada OS, e as fotos passam a aparecer nos outros aparelhos.</div>
 </main>
 <script>
 fetch('sistema-geral/Codigo.gs', { cache: 'no-store' }).then(r => r.text()).then(t => { document.getElementById('cod').value = t; }).catch(() => {});

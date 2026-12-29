@@ -437,6 +437,7 @@ telas.os_det = id => {
   }[o.status];
   main().innerHTML = `<h2>OS ${num(o.num)} ${tag(o.status)}</h2>
     <div class="card">${passo}</div>
+    ${cartaoPainel(o)}
     ${['aprovada', 'concluida'].includes(o.status) ? cartaoPedirAval(o, `OS nº ${num(o.num)}`) : ''}
     ${['aprovada', 'concluida'].includes(o.status) ? cartaoNF('os', o) : ''}
     ${cartaoVisitasOS(o)}
@@ -473,13 +474,15 @@ telas.os_det = id => {
     'ck-mail': async () => { if (await enviar('email', P.checklist(o, S.cfg, LOGO), nomeArq('Checklist', o.num, c.nome), c, msgCk(o, S.cfg))) reg('Checklist enviado ao cliente por e-mail', { ckEnviado: agora() }); },
     'orc-wa': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('wa', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por WhatsApp', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
     'orc-mail': async () => { if (!o.orcData) o.orcData = hoje(); if (await enviar('email', pdfOrc(), nomeArq('Orcamento', o.num, c.nome), c, msgOrc(o, S.cfg))) reg('Orçamento enviado por e-mail', o.status === 'aberta' ? { status: 'orcamento' } : {}); },
+    'painel-wa': () => salvarPainel(o, true),
+    'painel-salvar': () => salvarPainel(o, false),
     'pedir-aval': () => pedirAval(o, `OS nº ${num(o.num)}`),
     aprovar: async () => {
-      await reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje() });
+      await reg('Cliente aprovou o orçamento · entrou em manutenção', { status: 'aprovada', aprovadoEm: hoje(), etapa: null });
       if (!visDaOS(o).some(v => ['agendada', 'caminho', 'chegou'].includes(v.status)) && confirm(o.modo === 'visita' ? 'Cliente aprovou! Quer marcar agora o dia e a hora da visita?' : 'Cliente aprovou! Precisa buscar a impressora na casa do cliente? Toque OK para marcar o dia e a hora.')) visOS(o.modo === 'visita' ? 'manutencao' : 'coleta');
     },
     recusar: () => { if (confirm('Marcar o orçamento como recusado?')) reg('Cliente recusou o orçamento', { status: 'recusada' }); },
-    reabrir: () => reg('OS reaberta', { status: o.orcData ? 'orcamento' : 'aberta' }),
+    reabrir: () => reg('OS reaberta', { status: o.orcData ? 'orcamento' : 'aberta', etapa: null }),
     del: async () => { if (!confirm(`Excluir a OS ${num(o.num)} de ${c.nome}? Isso não tem volta.`)) return; for (const f of (o.fotos || [])) await FOTO.del(f.id); S.os = S.os.filter(x => x !== o); marcarApagado('os', o.id); await salvar(); toast('OS excluída.'); ir('#os'); }
   };
   const visOS = tipo => { const pd = o.pedidoId && (S.pedidos || []).find(x => x.id === o.pedidoId); agendarDe({ osId: o.id, tipo, cliente: { ...c }, data: pd && pd.dia >= hoje() && tipo !== 'entrega' && tipo !== 'retirada' ? pd.dia : hoje(), hora: pd && tipo !== 'entrega' && tipo !== 'retirada' ? (pd.hora || '') : '', sugestao: pd && tipo !== 'entrega' && tipo !== 'retirada' ? pd.periodo : '' }); };
@@ -1377,7 +1380,7 @@ function ligarPerfis() {
 function avisoSync() {
   if (!syncOn()) return `<div class="warn"><b>Este aparelho não está ligado à planilha.</b> O que você faz aqui não aparece nos outros aparelhos, e o dos outros não aparece aqui. ${ehTec() ? 'Peça ao administrador o link para ligar.' : '<a href="#ajustes/fs">Ligar agora →</a>'}</div>`;
   if (S.cfg.sync.erro) return `<div class="warn"><b>Não consegui atualizar com a planilha:</b> ${esc(S.cfg.sync.erro)}.${/chave/i.test(S.cfg.sync.erro) ? ' A chave deste aparelho está desatualizada.' : ''} ${ehTec() ? 'Peça ao administrador o link para ligar de novo.' : '<a href="#ajustes/fs">Ver em Ajustes →</a>'}</div>`;
-  if (!ehTec() && (S.cfg.sync.v || 0) < 2 && S.cfg.sync.ultimo) return `<div class="warn">Para as <b>fotos e os PDFs das notas</b> aparecerem nos outros aparelhos, atualize o código da planilha (uma vez só). <a href="atualizar-planilha.html" target="_blank" rel="noopener">Passo a passo →</a></div>`;
+  if (!ehTec() && (S.cfg.sync.v || 0) < 3 && S.cfg.sync.ultimo) return `<div class="warn">Para usar o <b>painel do cliente</b>${(S.cfg.sync.v || 0) < 2 ? ' e ver as <b>fotos e os PDFs das notas</b> nos outros aparelhos' : ''}, atualize o código da planilha (uma vez só). <a href="atualizar-planilha.html" target="_blank" rel="noopener">Passo a passo →</a></div>`;
   return '';
 }
 // ===== Começar do zero =====
@@ -1751,6 +1754,44 @@ async function pedirAval(dono, ref) {
   if (r.num) r.avalPedida = r.avalPedida || hoje(); else dono.avalPedida = dono.avalPedida || hoje();
   (dono.hist = dono.hist || []).push({ q: agora(), t: 'Pedido de avaliação enviado' });
   await salvar(); render();
+}
+// ----- Painel do cliente: página onde ele acompanha a própria manutenção (acompanhar.html) -----
+// A página lê a planilha pelo código secreto da OS (o.acomp). Muda sozinha com a OS e as visitas; aqui você detalha a etapa e deixa um recado.
+const ETAPAS = {
+  aberta: [['recebida', 'Recebida'], ['diagnostico', 'Em diagnóstico']],
+  aprovada: [['servico', 'Em manutenção'], ['peca', 'Aguardando peça'], ['testes', 'Em testes'], ['pronta', 'Pronta']]
+};
+const etapaDe = o => { const l = ETAPAS[o.status]; return !l ? '' : l.some(e => e[0] === o.etapa?.k) ? o.etapa.k : l[0][0]; };
+const painelOn = () => !!idScript() && (S.cfg.sync.v || 0) >= 3;
+function linkPainel(o) {
+  if (!o.acomp || !idScript()) return '';
+  const u = new URL('acompanhar.html', location.href.split('#')[0]);
+  u.searchParams.set('t', o.acomp); u.searchParams.set('s', idScript()); if (digitos(S.cfg.tel)) u.searchParams.set('w', telEmp());
+  return u.toString();
+}
+const msgPainel = o => { const rot = (ETAPAS[o.status] || []).find(e => e[0] === etapaDe(o)); return `Olá, ${primeiro(o.cliente?.nome)}! Acompanhe por aqui a manutenção da sua impressora ${P.equipTxt(o.equip)} (OS nº ${num(o.num)}) com a ${empresa()}:\n${linkPainel(o)}\n\n${rot ? `Situação agora: *${rot[1]}*.${o.recado ? ' ' + o.recado : ''}\n\n` : o.recado ? o.recado + '\n\n' : ''}A página se atualiza sozinha. É só abrir o mesmo link quando quiser ver.`; };
+const cartaoPainel = o => {
+  const cab = '<div class="card" id="painel-cli"><h3>Painel do cliente</h3>';
+  if (!painelOn()) return `${cab}<p class="muted" style="margin:-6px 0 0">O cliente acompanha a manutenção por um link no celular dele. ${!syncOn() ? 'Para usar, ligue este aparelho à planilha em Ajustes.' : 'Para usar, atualize o código da planilha (uma vez só). <a href="atualizar-planilha.html" target="_blank" rel="noopener">Passo a passo →</a>'}</p></div>`;
+  const ets = ETAPAS[o.status], at = etapaDe(o), link = linkPainel(o);
+  return `${cab}<p class="muted" style="margin-top:-6px">${o.acompEnviado ? `Link enviado em ${new Date(o.acompEnviado).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. ` : ''}O cliente vê a situação, as visitas marcadas e o seu recado. Não aparecem valores, endereço nem o histórico interno.</p>
+    ${ets ? `<div class="tog etapas" style="margin-bottom:12px">${ets.map(([k, r]) => `<label style="flex-basis:140px"><input type="radio" name="etapa" value="${k}" ${k === at ? 'checked' : ''}>${r}</label>`).join('')}</div>` : ''}
+    <label class="f">Recado para o cliente (opcional)<textarea id="recado" maxlength="300" placeholder="Ex.: a peça chega na quinta-feira">${esc(o.recado)}</textarea></label>
+    <div class="btns" style="margin-top:12px"><button class="btn sec" data-a="painel-salvar">Salvar no painel</button><button class="btn wa" data-a="painel-wa">${ICO.wa}Salvar e mandar o link</button></div>
+    ${link ? `<p style="margin:12px 0 0;font-size:14px"><a href="${esc(link)}" target="_blank" rel="noopener">Ver como o cliente vê ↗</a></p>` : ''}</div>`;
+};
+async function salvarPainel(o, mandar) {
+  if (mandar && digitos(o.cliente?.tel).length < 10) return toast('Falta o WhatsApp do cliente. Toque em Editar OS para colocar.');
+  const et = $('#painel-cli input[name=etapa]:checked'), rec = $('#recado').value.trim(), hist = o.hist = o.hist || [];
+  if (et && et.value !== etapaDe(o)) { o.etapa = { k: et.value, em: agora() }; hist.push({ q: agora(), t: 'Painel do cliente: ' + ETAPAS[o.status].find(e => e[0] === et.value)[1] }); }
+  if (rec !== (o.recado || '')) { o.recado = rec; hist.push({ q: agora(), t: rec ? 'Recado no painel: ' + rec : 'Recado do painel apagado' }); }
+  if (!o.acomp) o.acomp = novoToken();
+  if (mandar) { o.acompEnviado = agora(); hist.push({ q: agora(), t: 'Link do painel enviado no WhatsApp' }); }
+  // Manda para a planilha antes de abrir o WhatsApp: com o app em segundo plano o celular pode segurar o envio.
+  const envio = sincronizar();
+  if (mandar) window.open(waLink(o.cliente.tel, msgPainel(o)), '_blank', 'noopener');
+  await salvar(); render();
+  if (!mandar) toast(await envio ? 'Painel do cliente atualizado.' : 'Salvo. O painel atualiza quando a planilha responder.');
 }
 // Avaliação depois da visita: usa o recibo da OS, se já existir; senão, a própria visita.
 const avalAlvo = v => { const o = osDaVis(v), r = o && reciboDe(o); return r || { id: v.id, cliente: v.cliente, ref: TIPOS_VIS[v.tipo].n + (equipVis(v) ? ' · ' + equipVis(v) : ''), avalPedida: v.avalPedida }; };

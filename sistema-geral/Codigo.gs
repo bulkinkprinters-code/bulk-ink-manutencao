@@ -122,6 +122,7 @@ const saida = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeTyp
 
 function doGet(e) {
   if (e && e.parameter && e.parameter.rastreio) return saida(verRastreio(e.parameter.rastreio));
+  if (e && e.parameter && e.parameter.acompanhar) return saida(verAcompanhamento(e.parameter.acompanhar));
   if (!e || !e.parameter || !chaveOk(e.parameter.chave)) return saida({ ok: false, erro: 'chave' });
   return saida({ ok: true, dados: tudo() });
 }
@@ -150,7 +151,7 @@ function doPost(e) {
       if (d.Avaliacoes && d.Avaliacoes.length) { const l = depoisDoZero(d.Avaliacoes); if (l.length) gravar('Avaliacoes', l); }
       if (d.Pedidos && d.Pedidos.length) gravar('Pedidos_Site', d.Pedidos, true);
     }
-    return saida({ ok: true, versao: 2, dados: tudo() });
+    return saida({ ok: true, versao: 3, dados: tudo() });
   } catch (err) {
     return saida({ ok: false, erro: String(err) });
   } finally { lock.releaseLock(); }
@@ -276,6 +277,38 @@ function limparRastreios(p) {
     if (k.indexOf('rast_') !== 0) return;
     try { const r = JSON.parse(tudo[k]); if ((r.fim && agora - r.fim > RAST_FIM) || agora - r.ini > RAST_VIDA) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
   });
+}
+
+// ===== Painel do cliente: acompanhar.html?t=CODIGO =====
+// Cada OS tem um código secreto (24 letras/números) que só vai no link mandado ao cliente.
+// Devolve só o necessário para o cliente acompanhar: nunca telefone, CPF, endereço, valores, anotações ou histórico interno.
+// O link para de funcionar 90 dias depois do serviço concluído.
+const ACOMP_DIAS = 90;
+function verAcompanhamento(t) {
+  t = String(t || '').toLowerCase();
+  if (!/^[a-f0-9]{24}$/.test(t)) return { ok: false, erro: 'nao' };
+  const c = CacheService.getScriptCache(), k = 'acomp_' + t, pronto = c.get(k);
+  if (pronto) return JSON.parse(pronto);
+  const r = montarAcompanhamento(t);
+  c.put(k, JSON.stringify(r), 20); // vários acessos seguidos não ficam relendo a planilha
+  return r;
+}
+function montarAcompanhamento(t) {
+  const abre = l => { try { return JSON.parse(l.json); } catch (e) { return null; } };
+  let o = null, linha = null;
+  linhas('OS').some(l => { if (String(l.json).indexOf(t) < 0) return false; const j = abre(l); if (!j || j.acomp !== t) return false; o = j; linha = l; return true; });
+  if (!o) return { ok: false, erro: 'nao' };
+  if (o.status === 'concluida' && o.concluidoEm && Date.now() - new Date(o.concluidoEm).getTime() > ACOMP_DIAS * 86400000) return { ok: false, erro: 'fim' };
+  const eq = o.equip || {}, et = o.etapa || {};
+  const visitas = linhas('Visitas').map(abre).filter(v => v && v.osId === o.id && v.status !== 'cancelada')
+    .map(v => ({ tipo: v.tipo, data: v.data, hora: v.hora || '', status: v.status, mapa: v.status === 'caminho' ? v.rastreio || '' : '' }));
+  return {
+    ok: true, num: o.num, nome: String((o.cliente || {}).nome || '').trim().split(/\s+/)[0], impressora: [eq.marca, eq.modelo].filter(Boolean).join(' ') || eq.impressora || '',
+    status: o.status, modo: o.modo || '', etapa: et.k || '', etapaEm: et.em || '', recado: String(o.recado || '').slice(0, 300),
+    aberta: o.data || '', orcamento: o.orcData || '', aprovada: o.aprovadoEm || '', concluida: o.concluidoEm || '',
+    garantia: o.status === 'concluida' ? String(linha.garantia_ate || '') : '', aval: o.status === 'concluida' ? o.reciboId || o.id : '',
+    atualizado: o.atualizado || '', visitas: visitas
+  };
 }
 
 // ===== Fotos e PDFs das notas (pasta no Google Drive) =====

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Acompanhe a sua manutenção · Bulk Ink Express</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0B1F3A">
+<meta name="color-scheme" content="only light">
+<link rel="icon" href="app-icone.svg" type="image/svg+xml">
+<style>
+:root{--navy:#0B1F3A;--cy:#00AEEF;--mg:#EC008C;--mut:#5f6b78;--line:#d6e0ea;--ok:#12a150;color-scheme:only light}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#eef3f8;color:#1a1a1a;font-size:16px;line-height:1.45}
+header{background:var(--navy);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;border-bottom:4px solid;border-image:linear-gradient(90deg,var(--cy),var(--mg),#FFD200) 1}
+header img{height:40px;width:auto;flex:none}header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
+main{width:min(520px,100%);margin:0 auto;padding:16px 14px calc(32px + env(safe-area-inset-bottom))}
+.card{background:#fff;border-radius:16px;padding:18px 16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(11,31,58,.07)}
+h1{font-size:24px;line-height:1.2;margin:4px 0 6px;color:var(--navy)}h2{font-size:16px;margin:0 0 12px;color:var(--navy)}
+p{margin:0}.mut{color:var(--mut);font-size:14.5px}
+.recado{border-left:4px solid var(--cy);background:#f2f9fd;border-radius:0 10px 10px 0;padding:10px 12px;margin-top:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.recado b{display:block;font-size:13px;color:var(--mut)}
+ol{list-style:none;margin:0;padding:0}
+li{position:relative;padding:0 0 20px 40px;color:var(--mut)}li:last-child{padding-bottom:0}
+li::before{content:"";box-sizing:border-box;position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:#fff;border:2px solid #c5d0db;z-index:1}
+li::after{content:"";position:absolute;left:12px;top:26px;bottom:0;width:2px;background:#d6e0ea}li:last-child::after{display:none}
+li b{display:block;padding-top:1px}li span{font-size:14px}
+li.ok::before{content:"✓";background:var(--ok);border-color:var(--ok);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700}
+li.ok::after{background:var(--ok)}li.ok b{color:#1a1a1a}
+li.on::before{border:8px solid var(--navy)}li.on b{color:var(--navy);font-size:17px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;border-radius:12px;background:var(--navy);color:#fff;font-weight:700;font-size:16px;min-height:50px;padding:10px 14px;margin-top:12px;text-decoration:none;text-align:center}
+.btn.wa{background:#158043}.btn.sec{background:#fff;color:var(--navy);border:1.5px solid var(--line)}
+.vis+.vis{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+#pe{text-align:center;font-size:13.5px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header><img src="logo-fundo-escuro.png" alt="Bulk Ink Express"><div><b>Sua manutenção</b><span id="sub">Acompanhe a situação por aqui</span></div></header>
+<main>
+  <div class="card" id="topo" aria-live="polite"><h1 id="tit">Buscando…</h1><p id="txt" class="mut">Só um instante.</p><div id="extra"></div></div>
+  <div class="card" id="cvis" hidden><h2>Visitas e entrega</h2><div id="vis"></div></div>
+  <div class="card" id="cpas" hidden><h2>Etapas</h2><ol id="pas"></ol></div>
+  <a class="btn wa" id="wa" target="_blank" rel="noopener" hidden>Falar no WhatsApp</a>
+  <p id="pe" style="margin-top:14px"></p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const q = new URLSearchParams(location.search), t = (q.get('t') || '').toLowerCase(), sid = q.get('s') || '', zap = (q.get('w') || '').replace(/\D/g, '');
+  const $ = s => document.querySelector(s);
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const wa = txt => `https://wa.me/${zap.length <= 11 ? '55' + zap : zap}?text=${encodeURIComponent(txt)}`;
+  const URL_S = 'https://script.google.com/macros/s/' + sid + '/exec';
+  const iso = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const dBR = s => { s = String(s || ''); if (s.length > 10) s = iso(new Date(s)); const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  const DS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const dia = s => { const h = new Date(), a = new Date(); a.setDate(a.getDate() + 1); if (s === iso(h)) return 'hoje'; if (s === iso(a)) return 'amanhã'; const m = String(s || '').split('-').map(Number); return m.length === 3 ? `${DS[new Date(m[0], m[1] - 1, m[2]).getDay()]}, ${dBR(s).slice(0, 5)}` : 'dia a combinar'; };
+  const quando = v => dia(v.data) + (v.hora ? ' às ' + v.hora : '');
+  const VIS = { manutencao: 'Manutenção no local', coleta: 'Buscar a sua impressora', entrega: 'Entregar a sua impressora', retirada: 'Você retira a impressora' };
+  const ativa = v => ['agendada', 'caminho', 'chegou'].includes(v.status);
+  let timer = null, temDados = false, tent = 0;
+
+  const aviso = (tit, txt) => { $('#tit').textContent = tit; $('#txt').textContent = txt; $('#extra').innerHTML = ''; $('#cvis').hidden = $('#cpas').hidden = true; };
+  // Transforma a situação da OS e das visitas em frase e etapas que o cliente entende.
+  function situacao(d) {
+    const vs = d.visitas || [], local = d.modo === 'visita', volta = vs.find(v => ativa(v) && ['entrega', 'retirada'].includes(v.tipo));
+    const ida = vs.find(v => ativa(v) && ['manutencao', 'coleta'].includes(v.tipo));
+    if (d.status === 'recusada') return { rec: true, tit: 'Orçamento não aprovado', txt: 'O serviço não foi autorizado. Se mudar de ideia, é só chamar no WhatsApp.' };
+    if (d.status === 'concluida' && !volta) return { i: 4, tit: 'Serviço concluído', txt: d.garantia ? `Garantia das peças trocadas até ${dBR(d.garantia)}.` : 'Obrigado por escolher a Bulk Ink Express!' };
+    if (d.status === 'aprovada' && !volta && vs.some(v => v.status === 'feita' && ['entrega', 'retirada'].includes(v.tipo))) return { i: 4, tit: 'Impressora entregue', txt: 'Obrigado por escolher a Bulk Ink Express!' };
+    if (volta || d.status === 'concluida' || (d.status === 'aprovada' && d.etapa === 'pronta')) return { i: 3, tit: local ? 'Serviço pronto' : 'Sua impressora está pronta', txt: volta ? (volta.tipo === 'entrega' ? 'A entrega já está marcada.' : 'A retirada já está marcada.') : local ? 'Falta só finalizar com você.' : 'Vamos combinar com você a entrega ou a retirada.' };
+    if (d.status === 'aprovada') {
+      if (d.etapa === 'peca') return { i: 2, tit: 'Aguardando peça', txt: 'O serviço continua assim que a peça chegar.' };
+      if (d.etapa === 'testes') return { i: 2, tit: 'Em testes', txt: 'O serviço foi feito e estamos testando a impressão.' };
+      if (ida && ida.status !== 'chegou') return { i: 2, tit: ida.tipo === 'coleta' ? 'Coleta marcada' : 'Visita marcada', txt: 'Orçamento aprovado. Veja abaixo o dia combinado.' };
+      return { i: 2, tit: 'Em manutenção', txt: 'Orçamento aprovado. O técnico está cuidando da sua impressora.' };
+    }
+    if (d.status === 'orcamento') return { i: 1, tit: 'Aguardando a sua aprovação', txt: 'O orçamento foi enviado para você. O serviço começa depois que você aprovar.', aprovar: true };
+    if (d.etapa === 'diagnostico') return { i: 1, tit: 'Em diagnóstico', txt: 'O técnico está avaliando a impressora para fazer o orçamento.' };
+    return { i: 0, tit: 'Atendimento aberto', txt: 'Já registramos a sua impressora. O próximo passo é o diagnóstico.' };
+  }
+  function mostrar(d) {
+    const s = situacao(d), n = String(d.num).padStart(4, '0');
+    $('#sub').textContent = `OS nº ${n}${d.impressora ? ' · ' + d.impressora : ''}`;
+    $('#tit').textContent = s.tit; $('#txt').textContent = (d.nome ? `Olá, ${d.nome}! ` : '') + s.txt;
+    let x = d.recado ? `<div class="recado"><b>Recado do técnico</b>${esc(d.recado)}</div>` : '';
+    if (s.aprovar && zap) x += `<a class="btn wa" target="_blank" rel="noopener" href="${esc(wa(`APROVADO. Pode fazer o serviço da OS nº ${n}.`))}">Aprovar pelo WhatsApp</a>`;
+    if (s.i === 4 && d.aval) { const u = new URL('avaliar.html', location.href); u.search = new URLSearchParams({ r: d.aval, n: d.nome || '', ref: `OS nº ${n}`, w: zap, s: URL_S }); x += `<a class="btn" href="${esc(u)}">Avaliar o atendimento</a>`; }
+    $('#extra').innerHTML = x;
+    const vs = (d.visitas || []).filter(ativa).sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));
+    $('#cvis').hidden = !vs.length;
+    $('#vis').innerHTML = vs.map(v => {
+      let mapa = '';
+      if (v.mapa) { const u = new URL('rastreio.html', location.href); u.search = new URLSearchParams({ t: v.mapa, w: zap, s: sid }); mapa = `<a class="btn" href="${esc(u)}">Ver o técnico no mapa</a>`; }
+      return `<div class="vis"><b>${esc(VIS[v.tipo] || 'Visita')}</b><p class="mut">${v.status === 'caminho' ? 'O técnico está a caminho.' : v.status === 'chegou' ? 'O técnico está no local.' : esc(quando(v).replace(/^./, c => c.toUpperCase()))}</p>${mapa}</div>`;
+    }).join('');
+    $('#cpas').hidden = !!s.rec;
+    if (!s.rec) {
+      const passos = [['Atendimento aberto', d.aberta], ['Diagnóstico e orçamento', d.aprovada], ['Manutenção', ''], [d.modo === 'visita' ? 'Serviço pronto' : 'Pronta para entrega ou retirada', d.etapa === 'pronta' ? d.etapaEm : ''], ['Concluído', d.concluida]];
+      $('#pas').innerHTML = passos.map(([r, q], i) => { const feito = i < s.i || s.i === 4, dt = feito && dBR(q); return `<li class="${feito ? 'ok' : i === s.i ? 'on' : ''}"${i === s.i ? ' aria-current="step"' : ''}><b>${r}</b><span>${i === s.i && s.i < 4 ? 'Agora' : dt ? (i === 1 ? 'Aprovado em ' : '') + dt : ''}</span></li>`; }).join('');
+    }
+    const at = new Date(d.atualizado);
+    $('#pe').textContent = (isNaN(at) ? '' : `Última novidade: ${at.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. `) + 'Esta página se atualiza sozinha.';
+    if (zap) $('#wa').href = wa(`Olá! Estou acompanhando a OS nº ${n} e queria tirar uma dúvida.`);
+    temDados = true;
+  }
+  async function buscar() {
+    try {
+      const r = await fetch(`${URL_S}?acompanhar=${t}`, { cache: 'no-store', redirect: 'follow' }), d = await r.json();
+      if (d.ok) { tent = 0; mostrar(d); }
+      else if (d.erro === 'fim') { clearInterval(timer); aviso('Acompanhamento encerrado', 'Este serviço já terminou faz tempo. Precisando de algo, é só chamar no WhatsApp.'); }
+      else if (++tent >= 4) { clearInterval(timer); aviso('Atendimento não encontrado', 'Peça o link de novo para a Bulk Ink Express.'); }
+      else if (!temDados) aviso('Preparando o seu painel…', 'As informações estão chegando. Esta página tenta de novo sozinha.');
+    } catch (e) {
+      if (temDados) $('#pe').textContent = 'Sem conexão agora. Mostrando a última informação recebida.';
+      else aviso('Sem conexão', 'Não deu para buscar as informações. Esta página tenta de novo sozinha.');
+    }
+  }
+  if (zap) { $('#wa').href = wa('Olá! Queria saber da minha manutenção.'); $('#wa').hidden = false; }
+  if (!/^[a-f0-9]{24}$/.test(t) || !/^[\w-]{20,120}$/.test(sid)) return aviso('Link incompleto', 'Peça o link de novo para a Bulk Ink Express.');
+  buscar(); timer = setInterval(() => { if (!document.hidden) buscar(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
+})();
+</script>
+</body>
+</html>
